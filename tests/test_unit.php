@@ -6,6 +6,10 @@ declare(strict_types=1);
  * Jalankan: php -d extension=pdo_sqlite tests/test_unit.php
  */
 
+// Buffer output utama sejak awal agar echo hasil assert tidak memicu headers_sent()
+// sehingga http_response_code() di call_api() tetap akurat meski output_buffering=Off.
+ob_start();
+
 $tmpDb = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'pbdrc_unit_' . bin2hex(random_bytes(4)) . '.db';
 putenv('PBDRC_DB_PATH=' . $tmpDb);
 putenv('PBDRC_TZ=Asia/Makassar');
@@ -261,8 +265,14 @@ try {
     echo "\n========================================\n";
     echo "UNIT TEST SUMMARY: {$passed} PASSED, {$failed} FAILED\n";
     echo "========================================\n";
+    while (ob_get_level() > 0) {
+        ob_end_flush();
+    }
     exit($failed > 0 ? 1 : 0);
 } finally {
+    while (ob_get_level() > 0) {
+        ob_end_flush();
+    }
     foreach ([$tmpDb, $tmpDb . '-wal', $tmpDb . '-shm', $tmpDb . '.event_version'] as $f) {
         if (is_file($f)) {
             @unlink($f);

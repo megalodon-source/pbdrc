@@ -8,6 +8,94 @@ require_once __DIR__ . '/lib/stats.php';
 require_once __DIR__ . '/lib/events.php';
 
 /**
+ * Validasi ringan draft live_match sebelum disimpan (T-03):
+ * - Setiap skor (set1_a, set1_b, set2_a, set2_b) wajib bilangan bulat 0..999.
+ * - Set yang sudah selesai pada draft tersimpan tidak boleh diubah lagi.
+ *
+ * @param array<string, mixed> $draft
+ * @param array<string, mixed>|null $existing
+ * @return array{valid:bool, error?:string, normalized?:array<string, mixed>}
+ */
+function pbdrc_validate_live_match_draft(array $draft, ?array $existing): array
+{
+    $normalized = $draft;
+    $scoreFields = ['set1_a', 'set1_b', 'set2_a', 'set2_b'];
+    $parsedScores = [];
+
+    foreach ($scoreFields as $field) {
+        if (!array_key_exists($field, $draft)) {
+            $parsedScores[$field] = 0;
+            continue;
+        }
+        $raw = $draft[$field];
+        if (is_bool($raw) || (!is_int($raw) && !(is_string($raw) && preg_match('/^\d+$/', $raw)))) {
+            return [
+                'valid' => false,
+                'error' => 'Skor live tidak valid: setiap skor harus berupa angka bulat antara 0 sampai 999.',
+            ];
+        }
+        $val = (int) $raw;
+        if ($val < 0 || $val > 999) {
+            return [
+                'valid' => false,
+                'error' => 'Skor live tidak valid: setiap skor harus berupa angka bulat antara 0 sampai 999.',
+            ];
+        }
+        $parsedScores[$field] = $val;
+        $normalized[$field] = $val;
+    }
+
+    if (array_key_exists('current_set', $draft)) {
+        $rawSet = $draft['current_set'];
+        if (is_bool($rawSet) || (!is_int($rawSet) && !(is_string($rawSet) && preg_match('/^[12]$/', $rawSet)))) {
+            return [
+                'valid' => false,
+                'error' => 'Nomor set live tidak valid: harus 1 atau 2.',
+            ];
+        }
+        $curSet = (int) $rawSet;
+        if ($curSet !== 1 && $curSet !== 2) {
+            return [
+                'valid' => false,
+                'error' => 'Nomor set live tidak valid: harus 1 atau 2.',
+            ];
+        }
+        $normalized['current_set'] = $curSet;
+    }
+
+    // Tolak perubahan pada set yang sudah selesai di draft tersimpan
+    $isSameDraft = $existing !== null
+        && (!isset($draft['id'], $existing['id']) || $draft['id'] === $existing['id']);
+
+    if ($isSameDraft) {
+        $prevS1A = (int) ($existing['set1_a'] ?? 0);
+        $prevS1B = (int) ($existing['set1_b'] ?? 0);
+        $set1Finished = !empty($existing['set1_locked']) || pbdrc_validate_set_score($prevS1A, $prevS1B)['valid'];
+        if ($set1Finished && ($parsedScores['set1_a'] !== $prevS1A || $parsedScores['set1_b'] !== $prevS1B)) {
+            return [
+                'valid' => false,
+                'error' => 'Skor Set 1 yang sudah selesai tidak boleh diubah.',
+            ];
+        }
+
+        $prevS2A = (int) ($existing['set2_a'] ?? 0);
+        $prevS2B = (int) ($existing['set2_b'] ?? 0);
+        $set2Finished = !empty($existing['set2_locked']) || pbdrc_validate_set_score($prevS2A, $prevS2B)['valid'];
+        if ($set2Finished && ($parsedScores['set2_a'] !== $prevS2A || $parsedScores['set2_b'] !== $prevS2B)) {
+            return [
+                'valid' => false,
+                'error' => 'Skor Set 2 yang sudah selesai tidak boleh diubah.',
+            ];
+        }
+    }
+
+    return [
+        'valid' => true,
+        'normalized' => $normalized,
+    ];
+}
+
+/**
  * Dispatcher REST API PBDRC.
  */
 function pbdrc_handle_api_request(string $method, string $path, array $query = [], ?array $body = null): void
@@ -271,6 +359,16 @@ function pbdrc_handle_api_request(string $method, string $path, array $query = [
                 return;
             }
 
+            if (is_array($liveMatch)) {
+                $existingLive = pbdrc_get_live_match($pdo);
+                $liveValidation = pbdrc_validate_live_match_draft($liveMatch, $existingLive);
+                if (!$liveValidation['valid']) {
+                    pbdrc_json_response(['error' => $liveValidation['error']], 422);
+                    return;
+                }
+                $liveMatch = $liveValidation['normalized'];
+            }
+
             pbdrc_set_live_match($pdo, $liveMatch);
             $version = pbdrc_bump_event_version($pdo, 'live_score_updated');
 
@@ -405,8 +503,10 @@ function pbdrc_handle_api_request(string $method, string $path, array $query = [
             pbdrc_json_response(['error' => 'Nama sudah ada'], 409);
             return;
         }
-        pbdrc_json_response(['error' => 'Kesalahan database SQLite: ' . $e->getMessage()], 500);
+        error_log('[PBDRC][PDOException] ' . $e->getMessage());
+        pbdrc_json_response(['error' => 'Terjadi kesalahan server. Silakan coba lagi.'], 500);
     } catch (Throwable $e) {
-        pbdrc_json_response(['error' => 'Kesalahan server: ' . $e->getMessage()], 500);
+        error_log('[PBDRC][Throwable] ' . $e->getMessage());
+        pbdrc_json_response(['error' => 'Terjadi kesalahan server. Silakan coba lagi.'], 500);
     }
 }
