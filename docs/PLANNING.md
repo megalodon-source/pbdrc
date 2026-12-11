@@ -1,4 +1,4 @@
-# Planning — PBDRC Turnamen Badminton Internal
+# Planning — PB DRC (Dedikasi Responsif Ceria) Turnamen Badminton Internal
 
 Dokumen ini adalah output **Fase 1 (Planning)** sesuai `PRD_Turnamen_Badminton_Internal.md` v1.5 Final, `KONTRAK.md`, `Checklist_Turnamen_Badminton_Internal.md`, dan `Workflow_Turnamen_Badminton_Internal.md`.
 

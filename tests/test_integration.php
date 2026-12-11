@@ -126,7 +126,7 @@ try {
 
     // 1. Cek Frontend HTML & asset statis disajikan
     $home = http_json('GET', "{$baseApi}/");
-    check($home['status'] === 200 && str_contains((string) $home['raw'], 'PBDRC Badminton'), 'Frontend SPA index.html termuat HTTP 200 tanpa login');
+    check($home['status'] === 200 && str_contains((string) $home['raw'], 'PB DRC (Dedikasi Responsif Ceria)'), 'Frontend SPA index.html termuat HTTP 200 tanpa login');
 
     // 2. Alur penuh: tambah 4 anggota -> tandai hadir -> undi tim -> simpan match
     $ids = [];

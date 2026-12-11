@@ -1,4 +1,4 @@
-# PBDRC — Website Turnamen Badminton Internal
+# PB DRC (Dedikasi Responsif Ceria) — Website Turnamen Badminton Internal
 
 Website hiburan turnamen internal badminton sesuai **`PRD_Turnamen_Badminton_Internal.md` v1.5 Final** dan **`KONTRAK.md`**.
 
