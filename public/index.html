@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0f5132">
+    <title>PBDRC — Turnamen Badminton Internal</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <header class="app-header">
+        <div class="header-inner">
+            <div class="brand">
+                <span class="brand-icon" aria-hidden="true">🏸</span>
+                <div>
+                    <h1 class="brand-title">PBDRC Badminton</h1>
+                    <p class="brand-sub" id="header-date-summary">Memuat data...</p>
+                </div>
+            </div>
+            <div class="sse-badge sse-connecting" id="sse-badge" title="Status sinkronisasi realtime SSE">
+                <span class="sse-dot"></span>
+                <span id="sse-label">Menghubungkan</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="app-main">
+        <!-- Toast / Feedback Banner -->
+        <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+        <!-- TAB 1: MAIN (UNDI TIM + SKOR LIVE / INPUT HASIL AKHIR) -->
+        <section id="view-main" class="view active" aria-label="Undi Tim dan Skor">
+            <div id="last-match-banner" class="card banner-success hidden"></div>
+
+            <!-- Panel Ringkas Pemain Siap & Tombol Istirahat di Halaman Undian -->
+            <div class="card" id="draw-ready-card">
+                <div class="card-header-row">
+                    <div>
+                        <h2 class="card-title">Pemain Hari Ini</h2>
+                        <p class="card-subtitle" id="draw-ready-subtitle">0 hadir · 0 siap main</p>
+                    </div>
+                    <button type="button" class="btn btn-ghost btn-sm" id="btn-goto-hadir">Atur Hadir</button>
+                </div>
+
+                <div id="draw-players-area" class="chip-list"></div>
+                <p class="helper-hint" id="draw-rest-hint">Ketuk nama pemain hadir di atas untuk berganti status <strong>Siap Main</strong> / <strong>Istirahat</strong>.</p>
+            </div>
+
+            <!-- Panel A: Belum ada match aktif (Tombol Undi) -->
+            <div class="card draw-cta-card" id="draw-idle-card">
+                <div id="draw-error-box" class="alert alert-warning hidden"></div>
+                <button type="button" class="btn btn-primary btn-xl btn-block" id="btn-draw-team">
+                    🎲 Undi Tim 2v2
+                </button>
+                <p class="helper-hint center-text">
+                    Ganda 2v2 diacak dari pemain hadir yang siap main. Normal 2 set rally point 21 (pengecualian 1 set tersedia).
+                </p>
+            </div>
+
+            <!-- Panel B: Match Aktif (Tim Terundi + Mode Skor Live / Input Hasil Akhir) -->
+            <div id="active-match-panel" class="hidden">
+                <div class="card court-card">
+                    <div class="card-header-row">
+                        <span class="pill pill-emerald">Match Berjalan</span>
+                        <div class="inline-actions">
+                            <button type="button" class="btn btn-outline btn-sm" id="btn-redraw-team">🎲 Undi Ulang</button>
+                            <button type="button" class="btn btn-ghost btn-sm text-danger" id="btn-cancel-match">Batal</button>
+                        </div>
+                    </div>
+
+                    <div class="versus-board">
+                        <div class="team-box team-a">
+                            <span class="team-tag">TIM A</span>
+                            <div class="team-names" id="active-team-a">-</div>
+                        </div>
+                        <div class="vs-divider">VS</div>
+                        <div class="team-box team-b">
+                            <span class="team-tag">TIM B</span>
+                            <div class="team-names" id="active-team-b">-</div>
+                        </div>
+                    </div>
+
+                    <div id="active-waiting-box" class="waiting-strip hidden"></div>
+                </div>
+
+                <!-- Pilihan Mode Pencatatan Skor -->
+                <div class="mode-switch" role="tablist" aria-label="Mode pencatatan skor">
+                    <button type="button" class="mode-btn active" id="mode-btn-live" role="tab" aria-selected="true">
+                        ⚡ Skor Live (+1 / -1)
+                    </button>
+                    <button type="button" class="mode-btn" id="mode-btn-final" role="tab" aria-selected="false">
+                        📝 Input Hasil Akhir
+                    </button>
+                </div>
+
+                <!-- MODE 1: SKOR LIVE -->
+                <div class="card" id="panel-score-live">
+                    <div class="live-top-bar">
+                        <span class="set-pill" id="live-set-indicator">Set 1 dari 2</span>
+                        <span class="deuce-pill hidden" id="live-deuce-badge">DEUCE · Selisih 2 tanpa cap</span>
+                    </div>
+
+                    <!-- Rangkuman Set 1 jika sudah terkunci -->
+                    <div id="live-set1-summary" class="set-locked-bar hidden"></div>
+
+                    <!-- Papan Skor Besar -->
+                    <div class="live-scoreboard">
+                        <div class="live-col live-col-a">
+                            <div class="live-team-label" id="live-label-a">Tim A</div>
+                            <div class="live-score-num" id="live-score-a">0</div>
+                            <button type="button" class="btn btn-score-plus btn-team-a" id="btn-live-plus-a" aria-label="Tambah 1 poin Tim A">
+                                +1 Tim A
+                            </button>
+                            <button type="button" class="btn btn-score-minus" id="btn-live-minus-a" aria-label="Kurangi 1 poin Tim A">
+                                -1
+                            </button>
+                        </div>
+
+                        <div class="live-col live-col-b">
+                            <div class="live-team-label" id="live-label-b">Tim B</div>
+                            <div class="live-score-num" id="live-score-b">0</div>
+                            <button type="button" class="btn btn-score-plus btn-team-b" id="btn-live-plus-b" aria-label="Tambah 1 poin Tim B">
+                                +1 Tim B
+                            </button>
+                            <button type="button" class="btn btn-score-minus" id="btn-live-minus-b" aria-label="Kurangi 1 poin Tim B">
+                                -1
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Aksi Saat Set Selesai -->
+                    <div id="live-set-finished-box" class="live-finish-box hidden">
+                        <div id="live-finish-msg" class="alert alert-info"></div>
+                        <div class="stack-actions" id="live-finish-actions"></div>
+                    </div>
+                </div>
+
+                <!-- MODE 2: INPUT HASIL AKHIR -->
+                <div class="card hidden" id="panel-score-final">
+                    <form id="form-final-score" novalidate>
+                        <label class="checkbox-card" for="chk-one-set">
+                            <input type="checkbox" id="chk-one-set">
+                            <div>
+                                <div class="checkbox-title">Hanya 1 Set (Pengecualian)</div>
+                                <div class="checkbox-desc">Aktifkan bila ada pemain yang hanya bisa main 1 set. Pemenang set mendapat +1 poin.</div>
+                            </div>
+                        </label>
+
+                        <div class="score-input-group">
+                            <h3 class="input-group-title">Set 1</h3>
+                            <div class="score-pair-row">
+                                <div class="score-field">
+                                    <label for="input-set1-a" id="label-set1-a">Tim A</label>
+                                    <input type="number" inputmode="numeric" min="0" max="999" id="input-set1-a" placeholder="21" required>
+                                </div>
+                                <span class="score-dash">-</span>
+                                <div class="score-field">
+                                    <label for="input-set1-b" id="label-set1-b">Tim B</label>
+                                    <input type="number" inputmode="numeric" min="0" max="999" id="input-set1-b" placeholder="15" required>
+                                </div>
+                            </div>
+                            <div id="hint-set1" class="field-hint"></div>
+                        </div>
+
+                        <div class="score-input-group" id="group-set2">
+                            <h3 class="input-group-title">Set 2</h3>
+                            <div class="score-pair-row">
+                                <div class="score-field">
+                                    <label for="input-set2-a" id="label-set2-a">Tim A</label>
+                                    <input type="number" inputmode="numeric" min="0" max="999" id="input-set2-a" placeholder="18">
+                                </div>
+                                <span class="score-dash">-</span>
+                                <div class="score-field">
+                                    <label for="input-set2-b" id="label-set2-b">Tim B</label>
+                                    <input type="number" inputmode="numeric" min="0" max="999" id="input-set2-b" placeholder="21">
+                                </div>
+                            </div>
+                            <div id="hint-set2" class="field-hint"></div>
+                        </div>
+
+                        <div id="final-form-error" class="alert alert-danger hidden"></div>
+                        <div id="final-form-preview" class="alert alert-info hidden"></div>
+
+                        <button type="submit" class="btn btn-primary btn-lg btn-block" id="btn-submit-final">
+                            Simpan Hasil Match
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: ANGGOTA & HADIR -->
+        <section id="view-hadir" class="view" aria-label="Anggota dan Daftar Hadir">
+            <div class="card">
+                <h2 class="card-title">Tambah Anggota Baru</h2>
+                <form id="form-add-member" class="add-member-form" novalidate>
+                    <input type="text" id="input-member-name" placeholder="Nama pemain (mis. Budi)" maxlength="60" autocomplete="off" required>
+                    <button type="submit" class="btn btn-primary" id="btn-add-member">Tambah</button>
+                </form>
+                <div id="add-member-error" class="alert alert-danger hidden"></div>
+            </div>
+
+            <div class="card">
+                <div class="card-header-row">
+                    <div>
+                        <h2 class="card-title">Daftar Hadir Hari Ini</h2>
+                        <p class="card-subtitle" id="attendance-summary">0 anggota · 0 hadir · 0 siap main</p>
+                    </div>
+                </div>
+                <div id="attendance-list" class="member-list"></div>
+            </div>
+        </section>
+
+        <!-- TAB 3: LEADERBOARD PASANGAN + STATISTIK INDIVIDU (PENDUKUNG) -->
+        <section id="view-klasemen" class="view" aria-label="Leaderboard Pasangan">
+            <div class="card" id="leaderboard-pairs-card">
+                <div class="card-header-row">
+                    <div>
+                        <h2 class="card-title">🏆 Leaderboard Pasangan</h2>
+                        <p class="card-subtitle">Ranking utama · 1 set menang = 1 poin · Akumulasi total tanpa reset</p>
+                    </div>
+                </div>
+                <div id="pair-leaderboard-list" class="pair-list"></div>
+            </div>
+
+            <div class="card supporting-card">
+                <div class="card-header-row">
+                    <div>
+                        <h2 class="card-title">Statistik per Orang & Kehadiran</h2>
+                        <p class="card-subtitle">Info pendukung (bukan ranking utama) · Kehadiran terpisah dari poin kemenangan</p>
+                    </div>
+                </div>
+                <div id="individual-stats-list" class="individual-list"></div>
+            </div>
+        </section>
+
+        <!-- TAB 4: RIWAYAT MATCH -->
+        <section id="view-riwayat" class="view" aria-label="Riwayat Match">
+            <div class="card">
+                <div class="card-header-row">
+                    <div>
+                        <h2 class="card-title">Riwayat Match</h2>
+                        <p class="card-subtitle" id="history-summary">Semua hari</p>
+                    </div>
+                </div>
+                <div class="filter-row">
+                    <label for="history-date-filter" class="sr-only">Filter tanggal</label>
+                    <select id="history-date-filter" class="select-input"></select>
+                </div>
+                <div id="history-list" class="history-list"></div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Bottom Navigation (Mobile-first, satu tangan) -->
+    <nav class="bottom-nav" aria-label="Navigasi utama">
+        <button type="button" class="nav-item active" data-view="main">
+            <span class="nav-icon" aria-hidden="true">🏸</span>
+            <span class="nav-label">Main</span>
+        </button>
+        <button type="button" class="nav-item" data-view="hadir">
+            <span class="nav-icon" aria-hidden="true">👥</span>
+            <span class="nav-label">Hadir</span>
+        </button>
+        <button type="button" class="nav-item" data-view="klasemen">
+            <span class="nav-icon" aria-hidden="true">🏆</span>
+            <span class="nav-label">Klasemen</span>
+        </button>
+        <button type="button" class="nav-item" data-view="riwayat">
+            <span class="nav-icon" aria-hidden="true">📋</span>
+            <span class="nav-label">Riwayat</span>
+        </button>
+    </nav>
+
+    <script src="/js/scoring.js"></script>
+    <script src="/js/api.js"></script>
+    <script src="/js/app.js"></script>
+</body>
+</html>

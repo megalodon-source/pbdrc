@@ -1,0 +1,22 @@
+# Runtime SQLite database & WAL files
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/.event_version
+
+# Runtime PIDs, sockets, rendered configs, logs, backups
+run/
+logs/
+backups/
+
+# Local secrets / tunnel credentials (never commit!)
+.env
+.env.tunnel
+deploy/cloudflared.yml
+*.json.secret
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

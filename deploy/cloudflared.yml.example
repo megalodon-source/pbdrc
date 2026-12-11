@@ -1,0 +1,14 @@
+# Contoh konfigurasi Cloudflare Tunnel untuk Kai
+# Salin ke deploy/cloudflared.yml (atau ~/.cloudflared/config.yml) dan isi tunnel ID & credentials-file.
+# JANGAN commit file kredensial ke GitHub (sudah ada di .gitignore).
+
+tunnel: GANTI-DENGAN-TUNNEL-ID-ANDA
+credentials-file: /data/data/com.termux/files/home/.cloudflared/GANTI-DENGAN-TUNNEL-ID-ANDA.json
+
+ingress:
+  - hostname: pbdrc.wisanggeni.my.id
+    service: http://127.0.0.1:8080
+    originRequest:
+      noTLSVerify: true
+      keepAliveTimeout: 90s
+  - service: http_status:404

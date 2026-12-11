@@ -1,0 +1,2 @@
+# Direktori ini menyimpan file database SQLite runtime (data/badminton.db).
+# File database diabaikan oleh Git (.gitignore) agar data pertandingan tidak ikut ter-commit.
