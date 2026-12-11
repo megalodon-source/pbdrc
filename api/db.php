@@ -3,6 +3,16 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/config.php';
 
+if (!defined('PBDRC_MEMBER_ACTIVE_COL')) {
+    define('PBDRC_MEMBER_ACTIVE_COL', 'active');
+}
+if (!defined('PBDRC_MEMBER_ACTIVE')) {
+    define('PBDRC_MEMBER_ACTIVE', 1);
+}
+if (!defined('PBDRC_MEMBER_INACTIVE')) {
+    define('PBDRC_MEMBER_INACTIVE', 0);
+}
+
 /**
  * Membuka koneksi PDO SQLite (WAL mode + FK ON) dan memastikan skema tabel tersedia.
  */
@@ -44,13 +54,16 @@ function pbdrc_get_db(?string $customPath = null): PDO
     $memberCols = $pdo->query('PRAGMA table_info(members)')->fetchAll();
     $hasActiveCol = false;
     foreach ($memberCols as $col) {
-        if (isset($col['name']) && $col['name'] === 'active') {
+        if (isset($col['name']) && $col['name'] === PBDRC_MEMBER_ACTIVE_COL) {
             $hasActiveCol = true;
             break;
         }
     }
     if (!$hasActiveCol) {
-        $pdo->exec('ALTER TABLE members ADD COLUMN active INTEGER NOT NULL DEFAULT 1');
+        $pdo->exec(
+            'ALTER TABLE members ADD COLUMN ' . PBDRC_MEMBER_ACTIVE_COL .
+            ' INTEGER NOT NULL DEFAULT ' . PBDRC_MEMBER_ACTIVE
+        );
     }
 
     // Pastikan event_version terinisialisasi

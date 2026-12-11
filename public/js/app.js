@@ -7,6 +7,40 @@
     const Api = window.PBDRCApi;
     const Scoring = window.PBDRCScoring;
 
+    const UI_CFG = Object.freeze({
+        MEMBER_API_BASE: '/api/members/',
+        MEMBER_NAME_MAX_LEN: 60,
+        HTTP_METHOD_PUT: 'PUT',
+        HTTP_METHOD_DELETE: 'DELETE',
+        KEY_ENTER: 'Enter',
+        KEY_ESCAPE: 'Escape',
+        ACTION_EDIT: 'edit',
+        ACTION_DELETE: 'delete',
+        ACTION_SAVE_EDIT: 'save-edit',
+        ACTION_CANCEL_EDIT: 'cancel-edit',
+        LABEL_BTN_EDIT: '✏️ Edit',
+        LABEL_BTN_DELETE: '🗑️ Hapus',
+        LABEL_BTN_SAVE: 'Simpan',
+        LABEL_BTN_CANCEL: 'Batal',
+        LABEL_BTN_READY: '⚡ Siap Main',
+        LABEL_BTN_REST: '☕ Istirahat',
+        CONFIRM_CANCEL_MATCH: 'Batalkan match ini? Skor yang sudah dimasukkan akan hilang.',
+        CONFIRM_REDRAW_WITH_SCORE: 'Undi ulang akan membuang skor match ini. Lanjutkan?',
+        CONFIRM_DELETE_PREFIX: 'Hapus anggota "',
+        CONFIRM_DELETE_SUFFIX: '"? Anggota tidak akan muncul lagi di daftar hadir dan undian, tapi riwayat match dan poin yang sudah tercatat tetap tersimpan.',
+        TOAST_RENAMED_PREFIX: 'Nama anggota diubah menjadi "',
+        TOAST_RENAMED_SUFFIX: '".',
+        TOAST_DELETED_PREFIX: 'Anggota "',
+        TOAST_DELETED_SUFFIX: '" dihapus.',
+        ERR_NAME_REQUIRED: 'Nama anggota wajib diisi.',
+        ERR_RENAME_FAILED: 'Gagal mengubah nama anggota.',
+        ERR_DELETE_FAILED: 'Gagal menghapus anggota.',
+        ERR_REQUEST_PREFIX: 'Permintaan gagal (HTTP ',
+        ERR_REQUEST_SUFFIX: ')',
+        MIN_SCORE_FOR_REDRAW_CONFIRM: 0,
+        MIN_MEMBERS_TO_HIDE_HOWTO: 0
+    });
+
     const state = {
         activeView: 'main',
         today: '',
@@ -49,7 +83,9 @@
             data = null;
         }
         if (!response.ok) {
-            const msg = (data && data.error) ? data.error : ('Permintaan gagal (HTTP ' + response.status + ')');
+            const msg = (data && data.error)
+                ? data.error
+                : (UI_CFG.ERR_REQUEST_PREFIX + response.status + UI_CFG.ERR_REQUEST_SUFFIX);
             const err = new Error(msg);
             err.status = response.status;
             throw err;
@@ -240,7 +276,7 @@
         // U-03: Tampilkan kartu "Cara Main (3 langkah)" saat belum ada anggota, sembunyikan setelah anggota pertama ditambahkan
         const howtoCard = $('howto-card');
         if (howtoCard) {
-            howtoCard.classList.toggle('hidden', state.members.length > 0);
+            howtoCard.classList.toggle('hidden', state.members.length > UI_CFG.MIN_MEMBERS_TO_HIDE_HOWTO);
         }
 
         // Last saved match banner
@@ -487,9 +523,9 @@
                 return '<div class="' + rowCls + '" data-editing-id="' + escapeHtml(m.id) + '">' +
                     '<div class="member-edit-wrap">' +
                         '<div class="member-edit-row">' +
-                            '<input type="text" class="member-edit-input" id="input-edit-member" value="' + escapeHtml(state.editingDraftName) + '" maxlength="60" autocomplete="off" aria-label="Edit nama anggota">' +
-                            '<button type="button" class="btn btn-sm btn-primary" data-action="save-edit" data-id="' + escapeHtml(m.id) + '">Simpan</button>' +
-                            '<button type="button" class="btn btn-sm btn-outline" data-action="cancel-edit" data-id="' + escapeHtml(m.id) + '">Batal</button>' +
+                            '<input type="text" class="member-edit-input" id="input-edit-member" value="' + escapeHtml(state.editingDraftName) + '" maxlength="' + UI_CFG.MEMBER_NAME_MAX_LEN + '" autocomplete="off" aria-label="Edit nama anggota">' +
+                            '<button type="button" class="btn btn-sm btn-primary" data-action="' + UI_CFG.ACTION_SAVE_EDIT + '" data-id="' + escapeHtml(m.id) + '">' + UI_CFG.LABEL_BTN_SAVE + '</button>' +
+                            '<button type="button" class="btn btn-sm btn-outline" data-action="' + UI_CFG.ACTION_CANCEL_EDIT + '" data-id="' + escapeHtml(m.id) + '">' + UI_CFG.LABEL_BTN_CANCEL + '</button>' +
                         '</div>' +
                         errHtml +
                     '</div>' +
@@ -502,7 +538,7 @@
             const restBtn = isPresent
                 ? '<button type="button" class="btn btn-sm ' + (isResting ? 'btn-rest-off' : 'btn-rest-on') +
                     '" data-action="rest" data-id="' + escapeHtml(m.id) + '">' +
-                    (isResting ? '⚡ Siap Main' : '☕ Istirahat') +
+                    (isResting ? UI_CFG.LABEL_BTN_READY : UI_CFG.LABEL_BTN_REST) +
                     '</button>'
                 : '';
 
@@ -517,8 +553,8 @@
                     (isPresent ? '✓ Hadir' : '+ Tandai Hadir') +
                     '</button>' +
                     restBtn +
-                    '<button type="button" class="btn btn-sm btn-outline" data-action="edit" data-id="' + escapeHtml(m.id) + '">✏️ Edit</button>' +
-                    '<button type="button" class="btn btn-sm btn-outline text-danger" data-action="delete" data-id="' + escapeHtml(m.id) + '">🗑️ Hapus</button>' +
+                    '<button type="button" class="btn btn-sm btn-outline" data-action="' + UI_CFG.ACTION_EDIT + '" data-id="' + escapeHtml(m.id) + '">' + UI_CFG.LABEL_BTN_EDIT + '</button>' +
+                    '<button type="button" class="btn btn-sm btn-outline text-danger" data-action="' + UI_CFG.ACTION_DELETE + '" data-id="' + escapeHtml(m.id) + '">' + UI_CFG.LABEL_BTN_DELETE + '</button>' +
                 '</div>' +
             '</div>';
         }).join('');
@@ -529,10 +565,10 @@
                 state.editingDraftName = editInput.value;
             });
             editInput.addEventListener('keydown', function (evt) {
-                if (evt.key === 'Enter') {
+                if (evt.key === UI_CFG.KEY_ENTER) {
                     evt.preventDefault();
                     handleSaveEditMember(state.editingMemberId);
-                } else if (evt.key === 'Escape') {
+                } else if (evt.key === UI_CFG.KEY_ESCAPE) {
                     evt.preventDefault();
                     state.editingMemberId = null;
                     state.editingDraftName = '';
@@ -555,21 +591,21 @@
                 } else if (action === 'rest') {
                     const nextRest = att.resting === 1 ? 0 : 1;
                     handleToggleAttendance(memberId, 1, nextRest);
-                } else if (action === 'edit') {
+                } else if (action === UI_CFG.ACTION_EDIT) {
                     const memberObj = state.members.find(function (x) { return x.id === memberId; });
                     if (!memberObj) return;
                     state.editingMemberId = memberId;
                     state.editingDraftName = memberObj.name;
                     state.editingError = '';
                     renderAttendance();
-                } else if (action === 'cancel-edit') {
+                } else if (action === UI_CFG.ACTION_CANCEL_EDIT) {
                     state.editingMemberId = null;
                     state.editingDraftName = '';
                     state.editingError = '';
                     renderAttendance();
-                } else if (action === 'save-edit') {
+                } else if (action === UI_CFG.ACTION_SAVE_EDIT) {
                     handleSaveEditMember(memberId);
-                } else if (action === 'delete') {
+                } else if (action === UI_CFG.ACTION_DELETE) {
                     const memberObj = state.members.find(function (x) { return x.id === memberId; });
                     if (memberObj) {
                         handleDeleteMember(memberObj);
@@ -721,40 +757,42 @@
         const input = $('input-edit-member');
         const nextName = (input ? input.value : state.editingDraftName || '').trim();
         if (!nextName) {
-            state.editingError = 'Nama anggota wajib diisi.';
+            state.editingError = UI_CFG.ERR_NAME_REQUIRED;
             renderAttendance();
             return;
         }
         try {
-            const res = await memberApiRequest('/api/members/' + encodeURIComponent(memberId), 'PUT', { name: nextName });
+            const url = UI_CFG.MEMBER_API_BASE + encodeURIComponent(memberId);
+            const res = await memberApiRequest(url, UI_CFG.HTTP_METHOD_PUT, { name: nextName });
             const savedName = (res && res.member && res.member.name) ? res.member.name : nextName;
             state.editingMemberId = null;
             state.editingDraftName = '';
             state.editingError = '';
-            showToast('Nama anggota diubah menjadi "' + savedName + '".');
+            showToast(UI_CFG.TOAST_RENAMED_PREFIX + savedName + UI_CFG.TOAST_RENAMED_SUFFIX);
             await refreshAll(false);
         } catch (err) {
-            state.editingError = err.message || 'Gagal mengubah nama anggota.';
+            state.editingError = err.message || UI_CFG.ERR_RENAME_FAILED;
             renderAttendance();
         }
     }
 
     async function handleDeleteMember(memberObj) {
-        const msg = 'Hapus anggota "' + memberObj.name + '"? Anggota tidak akan muncul lagi di daftar hadir dan undian, tapi riwayat match dan poin yang sudah tercatat tetap tersimpan.';
+        const msg = UI_CFG.CONFIRM_DELETE_PREFIX + memberObj.name + UI_CFG.CONFIRM_DELETE_SUFFIX;
         if (!window.confirm(msg)) {
             return;
         }
         try {
-            await memberApiRequest('/api/members/' + encodeURIComponent(memberObj.id), 'DELETE');
+            const url = UI_CFG.MEMBER_API_BASE + encodeURIComponent(memberObj.id);
+            await memberApiRequest(url, UI_CFG.HTTP_METHOD_DELETE);
             if (state.editingMemberId === memberObj.id) {
                 state.editingMemberId = null;
                 state.editingDraftName = '';
                 state.editingError = '';
             }
-            showToast('Anggota "' + memberObj.name + '" dihapus.');
+            showToast(UI_CFG.TOAST_DELETED_PREFIX + memberObj.name + UI_CFG.TOAST_DELETED_SUFFIX);
             await refreshAll(false);
         } catch (err) {
-            showToast(err.message || 'Gagal menghapus anggota.', true);
+            showToast(err.message || UI_CFG.ERR_DELETE_FAILED, true);
         }
     }
 
@@ -778,12 +816,13 @@
         // U-02: Minta konfirmasi bila Undi Ulang dipicu saat skor sudah dimasukkan
         if (isRedraw === true && state.liveMatch) {
             const lm = state.liveMatch;
+            const threshold = UI_CFG.MIN_SCORE_FOR_REDRAW_CONFIRM;
             const hasScore =
-                Number(lm.set1_a || 0) > 0 ||
-                Number(lm.set1_b || 0) > 0 ||
-                Number(lm.set2_a || 0) > 0 ||
-                Number(lm.set2_b || 0) > 0;
-            if (hasScore && !window.confirm('Undi ulang akan membuang skor match ini. Lanjutkan?')) {
+                Number(lm.set1_a || 0) > threshold ||
+                Number(lm.set1_b || 0) > threshold ||
+                Number(lm.set2_a || 0) > threshold ||
+                Number(lm.set2_b || 0) > threshold;
+            if (hasScore && !window.confirm(UI_CFG.CONFIRM_REDRAW_WITH_SCORE)) {
                 return;
             }
         }
@@ -808,7 +847,7 @@
     async function handleCancelMatch() {
         if (!state.liveMatch) return;
         // U-01: Konfirmasi sebelum membatalkan match agar skor tidak hilang tanpa sengaja
-        if (!window.confirm('Batalkan match ini? Skor yang sudah dimasukkan akan hilang.')) {
+        if (!window.confirm(UI_CFG.CONFIRM_CANCEL_MATCH)) {
             return;
         }
         state.liveMatch = null;

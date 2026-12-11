@@ -7,6 +7,49 @@ require_once __DIR__ . '/lib/draw.php';
 require_once __DIR__ . '/lib/stats.php';
 require_once __DIR__ . '/lib/events.php';
 
+if (!defined('PBDRC_MEMBER_NAME_MAX_LEN')) {
+    define('PBDRC_MEMBER_NAME_MAX_LEN', 60);
+}
+if (!defined('PBDRC_MEMBER_ROUTE_PATTERN')) {
+    define('PBDRC_MEMBER_ROUTE_PATTERN', '#^/api/members/([^/]+)$#');
+}
+if (!defined('PBDRC_EVENT_MEMBER_ADDED')) {
+    define('PBDRC_EVENT_MEMBER_ADDED', 'member_added');
+}
+if (!defined('PBDRC_EVENT_MEMBER_UPDATED')) {
+    define('PBDRC_EVENT_MEMBER_UPDATED', 'member_updated');
+}
+if (!defined('PBDRC_EVENT_MEMBER_DELETED')) {
+    define('PBDRC_EVENT_MEMBER_DELETED', 'member_deleted');
+}
+if (!defined('PBDRC_HTTP_OK')) {
+    define('PBDRC_HTTP_OK', 200);
+}
+if (!defined('PBDRC_HTTP_CREATED')) {
+    define('PBDRC_HTTP_CREATED', 201);
+}
+if (!defined('PBDRC_HTTP_NOT_FOUND')) {
+    define('PBDRC_HTTP_NOT_FOUND', 404);
+}
+if (!defined('PBDRC_HTTP_CONFLICT')) {
+    define('PBDRC_HTTP_CONFLICT', 409);
+}
+if (!defined('PBDRC_HTTP_UNPROCESSABLE')) {
+    define('PBDRC_HTTP_UNPROCESSABLE', 422);
+}
+if (!defined('PBDRC_ERR_MEMBER_NOT_FOUND')) {
+    define('PBDRC_ERR_MEMBER_NOT_FOUND', 'Anggota tidak ditemukan.');
+}
+if (!defined('PBDRC_ERR_MEMBER_NAME_REQUIRED')) {
+    define('PBDRC_ERR_MEMBER_NAME_REQUIRED', 'Nama anggota wajib diisi.');
+}
+if (!defined('PBDRC_ERR_MEMBER_NAME_TOO_LONG')) {
+    define('PBDRC_ERR_MEMBER_NAME_TOO_LONG', 'Nama anggota maksimal ' . PBDRC_MEMBER_NAME_MAX_LEN . ' karakter.');
+}
+if (!defined('PBDRC_ERR_MEMBER_NAME_TAKEN_FMT')) {
+    define('PBDRC_ERR_MEMBER_NAME_TAKEN_FMT', 'Nama %s sudah dipakai anggota lain.');
+}
+
 /**
  * Validasi ringan draft live_match sebelum disimpan (T-03):
  * - Setiap skor (set1_a, set1_b, set2_a, set2_b) wajib bilangan bulat 0..999.
@@ -135,17 +178,19 @@ function pbdrc_handle_api_request(string $method, string $path, array $query = [
                 return;
             }
 
-            $members = $pdo->query(
-                'SELECT id, name, created_at FROM members WHERE active = 1 ORDER BY name COLLATE NOCASE ASC'
-            )->fetchAll();
+            $membersStmt = $pdo->prepare(
+                'SELECT id, name, created_at FROM members WHERE active = :active ORDER BY name COLLATE NOCASE ASC'
+            );
+            $membersStmt->execute([':active' => PBDRC_MEMBER_ACTIVE]);
+            $members = $membersStmt->fetchAll();
 
             $attStmt = $pdo->prepare(
                 'SELECT a.id, a.member_id, a.date, a.present, a.resting
                  FROM attendance_days a
                  INNER JOIN members m ON m.id = a.member_id
-                 WHERE a.date = :date AND m.active = 1'
+                 WHERE a.date = :date AND m.active = :active'
             );
-            $attStmt->execute([':date' => $date]);
+            $attStmt->execute([':date' => $date, ':active' => PBDRC_MEMBER_ACTIVE]);
             $attendance = $attStmt->fetchAll();
 
             pbdrc_json_response([
@@ -163,9 +208,11 @@ function pbdrc_handle_api_request(string $method, string $path, array $query = [
 
         // GET /api/members
         if ($method === 'GET' && $path === '/api/members') {
-            $members = $pdo->query(
-                'SELECT id, name, created_at FROM members WHERE active = 1 ORDER BY name COLLATE NOCASE ASC'
-            )->fetchAll();
+            $membersStmt = $pdo->prepare(
+                'SELECT id, name, created_at FROM members WHERE active = :active ORDER BY name COLLATE NOCASE ASC'
+            );
+            $membersStmt->execute([':active' => PBDRC_MEMBER_ACTIVE]);
+            $members = $membersStmt->fetchAll();
             pbdrc_json_response([
                 'members' => $members,
                 'event_version' => pbdrc_get_event_version($pdo),
@@ -181,12 +228,12 @@ function pbdrc_handle_api_request(string $method, string $path, array $query = [
             $name = preg_replace('/\s+/', ' ', $name) ?? $name;
 
             if ($name === '') {
-                pbdrc_json_response(['error' => 'Nama anggota wajib diisi.'], 422);
+                pbdrc_json_response(['error' => PBDRC_ERR_MEMBER_NAME_REQUIRED], PBDRC_HTTP_UNPROCESSABLE);
                 return;
             }
             $nameLen = function_exists('mb_strlen') ? mb_strlen($name, 'UTF-8') : strlen($name);
-            if ($nameLen > 60) {
-                pbdrc_json_response(['error' => 'Nama anggota maksimal 60 karakter.'], 422);
+            if ($nameLen > PBDRC_MEMBER_NAME_MAX_LEN) {
+                pbdrc_json_response(['error' => PBDRC_ERR_MEMBER_NAME_TOO_LONG], PBDRC_HTTP_UNPROCESSABLE);
                 return;
             }
 
@@ -194,18 +241,19 @@ function pbdrc_handle_api_request(string $method, string $path, array $query = [
             $dupStmt->execute([':name' => $name]);
             $existingMember = $dupStmt->fetch();
             if ($existingMember) {
-                if ((int) $existingMember['active'] === 1) {
-                    pbdrc_json_response(['error' => 'Nama sudah ada'], 409);
+                if ((int) $existingMember['active'] === PBDRC_MEMBER_ACTIVE) {
+                    pbdrc_json_response(['error' => 'Nama sudah ada'], PBDRC_HTTP_CONFLICT);
                     return;
                 }
 
                 // Reaktivasi anggota nonaktif (soft-deleted) agar riwayat tetap tersambung
-                $reactivate = $pdo->prepare('UPDATE members SET active = 1, name = :name WHERE id = :id');
+                $reactivate = $pdo->prepare('UPDATE members SET active = :active, name = :name WHERE id = :id');
                 $reactivate->execute([
+                    ':active' => PBDRC_MEMBER_ACTIVE,
                     ':name' => $name,
                     ':id' => $existingMember['id'],
                 ]);
-                $version = pbdrc_bump_event_version($pdo, 'member_added');
+                $version = pbdrc_bump_event_version($pdo, PBDRC_EVENT_MEMBER_ADDED);
                 pbdrc_json_response([
                     'member' => [
                         'id' => $existingMember['id'],
@@ -213,20 +261,21 @@ function pbdrc_handle_api_request(string $method, string $path, array $query = [
                         'created_at' => $existingMember['created_at'],
                     ],
                     'event_version' => $version,
-                ], 201);
+                ], PBDRC_HTTP_CREATED);
                 return;
             }
 
             $id = pbdrc_uuid();
             $now = pbdrc_now_iso();
-            $ins = $pdo->prepare('INSERT INTO members (id, name, created_at, active) VALUES (:id, :name, :created_at, 1)');
+            $ins = $pdo->prepare('INSERT INTO members (id, name, created_at, active) VALUES (:id, :name, :created_at, :active)');
             $ins->execute([
                 ':id' => $id,
                 ':name' => $name,
                 ':created_at' => $now,
+                ':active' => PBDRC_MEMBER_ACTIVE,
             ]);
 
-            $version = pbdrc_bump_event_version($pdo, 'member_added');
+            $version = pbdrc_bump_event_version($pdo, PBDRC_EVENT_MEMBER_ADDED);
             pbdrc_json_response([
                 'member' => [
                     'id' => $id,
@@ -234,18 +283,18 @@ function pbdrc_handle_api_request(string $method, string $path, array $query = [
                     'created_at' => $now,
                 ],
                 'event_version' => $version,
-            ], 201);
+            ], PBDRC_HTTP_CREATED);
             return;
         }
 
         // PUT /api/members/{id} — ubah nama anggota
-        if ($method === 'PUT' && preg_match('#^/api/members/([^/]+)$#', $path, $matches)) {
+        if ($method === 'PUT' && preg_match(PBDRC_MEMBER_ROUTE_PATTERN, $path, $matches)) {
             $memberId = urldecode($matches[1]);
-            $findStmt = $pdo->prepare('SELECT id, name, created_at, active FROM members WHERE id = :id AND active = 1 LIMIT 1');
-            $findStmt->execute([':id' => $memberId]);
+            $findStmt = $pdo->prepare('SELECT id, name, created_at, active FROM members WHERE id = :id AND active = :active LIMIT 1');
+            $findStmt->execute([':id' => $memberId, ':active' => PBDRC_MEMBER_ACTIVE]);
             $existing = $findStmt->fetch();
             if (!$existing) {
-                pbdrc_json_response(['error' => 'Anggota tidak ditemukan.'], 404);
+                pbdrc_json_response(['error' => PBDRC_ERR_MEMBER_NOT_FOUND], PBDRC_HTTP_NOT_FOUND);
                 return;
             }
 
@@ -254,26 +303,29 @@ function pbdrc_handle_api_request(string $method, string $path, array $query = [
             $name = preg_replace('/\s+/', ' ', $name) ?? $name;
 
             if ($name === '') {
-                pbdrc_json_response(['error' => 'Nama anggota wajib diisi.'], 422);
+                pbdrc_json_response(['error' => PBDRC_ERR_MEMBER_NAME_REQUIRED], PBDRC_HTTP_UNPROCESSABLE);
                 return;
             }
             $nameLen = function_exists('mb_strlen') ? mb_strlen($name, 'UTF-8') : strlen($name);
-            if ($nameLen > 60) {
-                pbdrc_json_response(['error' => 'Nama anggota maksimal 60 karakter.'], 422);
+            if ($nameLen > PBDRC_MEMBER_NAME_MAX_LEN) {
+                pbdrc_json_response(['error' => PBDRC_ERR_MEMBER_NAME_TOO_LONG], PBDRC_HTTP_UNPROCESSABLE);
                 return;
             }
 
             $dupStmt = $pdo->prepare('SELECT id FROM members WHERE LOWER(name) = LOWER(:name) AND id != :id LIMIT 1');
             $dupStmt->execute([':name' => $name, ':id' => $memberId]);
             if ($dupStmt->fetch()) {
-                pbdrc_json_response(['error' => 'Nama ' . $name . ' sudah dipakai anggota lain.'], 409);
+                pbdrc_json_response(
+                    ['error' => sprintf(PBDRC_ERR_MEMBER_NAME_TAKEN_FMT, $name)],
+                    PBDRC_HTTP_CONFLICT
+                );
                 return;
             }
 
             $upd = $pdo->prepare('UPDATE members SET name = :name WHERE id = :id');
             $upd->execute([':name' => $name, ':id' => $memberId]);
 
-            $version = pbdrc_bump_event_version($pdo, 'member_updated');
+            $version = pbdrc_bump_event_version($pdo, PBDRC_EVENT_MEMBER_UPDATED);
             pbdrc_json_response([
                 'member' => [
                     'id' => $existing['id'],
@@ -281,29 +333,29 @@ function pbdrc_handle_api_request(string $method, string $path, array $query = [
                     'created_at' => $existing['created_at'],
                 ],
                 'event_version' => $version,
-            ], 200);
+            ], PBDRC_HTTP_OK);
             return;
         }
 
         // DELETE /api/members/{id} — soft delete (active = 0) agar riwayat & poin tetap utuh
-        if ($method === 'DELETE' && preg_match('#^/api/members/([^/]+)$#', $path, $matches)) {
+        if ($method === 'DELETE' && preg_match(PBDRC_MEMBER_ROUTE_PATTERN, $path, $matches)) {
             $memberId = urldecode($matches[1]);
-            $findStmt = $pdo->prepare('SELECT id, name FROM members WHERE id = :id AND active = 1 LIMIT 1');
-            $findStmt->execute([':id' => $memberId]);
+            $findStmt = $pdo->prepare('SELECT id, name FROM members WHERE id = :id AND active = :active LIMIT 1');
+            $findStmt->execute([':id' => $memberId, ':active' => PBDRC_MEMBER_ACTIVE]);
             if (!$findStmt->fetch()) {
-                pbdrc_json_response(['error' => 'Anggota tidak ditemukan.'], 404);
+                pbdrc_json_response(['error' => PBDRC_ERR_MEMBER_NOT_FOUND], PBDRC_HTTP_NOT_FOUND);
                 return;
             }
 
-            $softDel = $pdo->prepare('UPDATE members SET active = 0 WHERE id = :id');
-            $softDel->execute([':id' => $memberId]);
+            $softDel = $pdo->prepare('UPDATE members SET active = :inactive WHERE id = :id');
+            $softDel->execute([':inactive' => PBDRC_MEMBER_INACTIVE, ':id' => $memberId]);
 
-            $version = pbdrc_bump_event_version($pdo, 'member_deleted');
+            $version = pbdrc_bump_event_version($pdo, PBDRC_EVENT_MEMBER_DELETED);
             pbdrc_json_response([
                 'ok' => true,
                 'id' => $memberId,
                 'event_version' => $version,
-            ], 200);
+            ], PBDRC_HTTP_OK);
             return;
         }
 
@@ -321,10 +373,10 @@ function pbdrc_handle_api_request(string $method, string $path, array $query = [
                 'SELECT a.id, a.member_id, m.name, a.date, a.present, a.resting
                  FROM attendance_days a
                  INNER JOIN members m ON m.id = a.member_id
-                 WHERE a.date = :date AND m.active = 1
+                 WHERE a.date = :date AND m.active = :active
                  ORDER BY m.name COLLATE NOCASE ASC'
             );
-            $stmt->execute([':date' => $date]);
+            $stmt->execute([':date' => $date, ':active' => PBDRC_MEMBER_ACTIVE]);
 
             pbdrc_json_response([
                 'date' => $date,
@@ -351,8 +403,8 @@ function pbdrc_handle_api_request(string $method, string $path, array $query = [
                 return;
             }
 
-            $chk = $pdo->prepare('SELECT id, name FROM members WHERE id = :id AND active = 1');
-            $chk->execute([':id' => $memberId]);
+            $chk = $pdo->prepare('SELECT id, name FROM members WHERE id = :id AND active = :active');
+            $chk->execute([':id' => $memberId, ':active' => PBDRC_MEMBER_ACTIVE]);
             if (!$chk->fetch()) {
                 pbdrc_json_response(['error' => 'Anggota tidak ditemukan.'], 404);
                 return;
