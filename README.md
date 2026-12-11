@@ -53,7 +53,10 @@ pbdrc/
 │   ├── start.sh                # Satu perintah nyalakan PHP-FPM + nginx + cloudflared
 │   ├── stop.sh                 # Satu perintah matikan ketiganya tanpa proses tertinggal
 │   ├── status.sh               # Cek status & estimasi RAM proses
-│   └── backup.sh               # Backup aman SQLite (WAL-safe) ke backups/
+│   ├── backup.sh               # Backup aman SQLite (WAL-safe) ke backups/
+│   ├── autopull.py             # Daemon Python 3 (stdlib) polling & fast-forward pull dari origin/main
+│   ├── autopull-start.sh       # Nyalakan autopull.py di background (PID: runtime/autopull.pid)
+│   └── autopull-stop.sh        # Hentikan autopull.py lewat PID file
 ├── tests/
 │   ├── test_unit.php           # Uji otomatis AC-001 .. AC-012 (54 assertions)
 │   └── test_integration.php    # Uji HTTP + live SSE push antar 2 klien AC-010 & AC-014 (16 assertions)
@@ -87,7 +90,7 @@ php -d extension=pdo_sqlite -S 127.0.0.1:8080 -t public router_dev.php
 
 ```bash
 pkg update && pkg upgrade -y
-pkg install -y php php-fpm nginx git curl
+pkg install -y php php-fpm nginx git curl python
 # Pastikan binary cloudflared (android-arm64) sudah terpasang di PATH
 ```
 
@@ -141,6 +144,73 @@ cp backups/badminton-YYYYMMDD-HHMMSS.db data/badminton.db
 rm -f data/badminton.db-wal data/badminton.db-shm
 ./scripts/start.sh
 ```
+
+---
+
+## Auto-pull (Termux Android)
+
+Daemon ringan berbasis Python 3 standard library ([scripts/autopull.py](scripts/autopull.py)) untuk memantau commit baru di `origin/main` secara berkala dan menarik perubahan secara aman (`git fetch` + `git merge --ff-only`, tanpa pernah menimpa perubahan lokal).
+
+### 1. Menyiapkan Token GitHub (Read-Only)
+
+Karena repository `pbdrc` bersifat **private**, siapkan **Fine-grained Personal Access Token (PAT)** di GitHub dengan izin minimal:
+- **Repository access:** Only select repositories → `pbdrc`
+- **Repository permissions:** `Contents: Read-only`
+
+Simpan token di device Termux (jangan pernah commit ke repo):
+
+```bash
+mkdir -p ~/.config/pbdrc
+chmod 700 ~/.config/pbdrc
+cat > ~/.config/pbdrc/.env << 'EOF'
+GIT_TOKEN="PASTE_FINE_GRAINED_PAT_READONLY_DI_SINI"
+EOF
+chmod 600 ~/.config/pbdrc/.env
+```
+
+*(Alternatif: export `GIT_TOKEN` langsung di environment shell atau atur path file env lain melalui `AUTOPULL_ENV_FILE`.)*
+
+### 2. Menyalakan & Menghentikan Auto-pull
+
+```bash
+# Pastikan executable
+chmod +x scripts/autopull.py scripts/autopull-start.sh scripts/autopull-stop.sh
+
+# Menyalakan daemon di background (PID disimpan di runtime/autopull.pid)
+./scripts/autopull-start.sh
+
+# Menghentikan daemon secara bersih
+./scripts/autopull-stop.sh
+```
+
+`scripts/autopull-start.sh` otomatis menolak start ganda apabila `runtime/autopull.pid` masih menunjuk ke proses yang hidup.
+
+### 3. Mengubah Interval Polling & Mode Uji
+
+Interval default adalah **60 detik**. Dapat diubah lewat argumen `--interval` atau environment variable `AUTOPULL_INTERVAL_SEC`:
+
+```bash
+# Lewat argumen CLI (mis. tiap 30 detik)
+./scripts/autopull-start.sh --interval 30
+
+# Atau lewat environment variable (bisa juga ditaruh di ~/.config/pbdrc/.env)
+AUTOPULL_INTERVAL_SEC=120 ./scripts/autopull-start.sh
+
+# Uji 1 siklus tanpa mengubah file (dry-run)
+python3 scripts/autopull.py --once --dry-run
+
+# Uji 1 siklus penuh (cek + pull bila ada commit baru)
+python3 scripts/autopull.py --once
+```
+
+### 4. Lokasi Log & Kebijakan Restart Layanan
+
+- **Lokasi log:** `logs/autopull.log` (juga tampil di stdout saat dijalankan langsung).
+- **Melihat log realtime:** `tail -f logs/autopull.log`.
+- **Perubahan kode aplikasi (`public/`, `api/`, `sql/`):** langsung aktif setelah pull tanpa perlu restart PHP-FPM/nginx.
+- **Perubahan konfigurasi/script (`deploy/`, `scripts/`):** daemon **tidak** me-restart layanan secara otomatis agar koneksi SSE pemain di tengah pertandingan tidak terputus, melainkan menulis peringatan jelas di log:
+  `RESTART DIPERLUKAN: jalankan scripts/stop.sh lalu scripts/start.sh`.
+- **Verifikasi live di Termux dengan token asli** dilakukan oleh Kai saat deployment di device Android.
 
 ---
 
