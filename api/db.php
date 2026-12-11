@@ -40,6 +40,19 @@ function pbdrc_get_db(?string $customPath = null): PDO
     }
     $pdo->exec($schemaSql);
 
+    // Migrasi idempoten untuk database yang sudah ada sebelum kolom `active` ditambahkan
+    $memberCols = $pdo->query('PRAGMA table_info(members)')->fetchAll();
+    $hasActiveCol = false;
+    foreach ($memberCols as $col) {
+        if (isset($col['name']) && $col['name'] === 'active') {
+            $hasActiveCol = true;
+            break;
+        }
+    }
+    if (!$hasActiveCol) {
+        $pdo->exec('ALTER TABLE members ADD COLUMN active INTEGER NOT NULL DEFAULT 1');
+    }
+
     // Pastikan event_version terinisialisasi
     $stmt = $pdo->prepare('INSERT OR IGNORE INTO app_state (key, value, updated_at) VALUES (:k, :v, :u)');
     $stmt->execute([

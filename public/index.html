@@ -30,6 +30,15 @@
 
         <!-- TAB 1: MAIN (UNDI TIM + SKOR LIVE / INPUT HASIL AKHIR) -->
         <section id="view-main" class="view active" aria-label="Undi Tim dan Skor">
+            <div class="card hidden" id="howto-card">
+                <h2 class="card-title">Cara Main (3 langkah)</h2>
+                <ol class="howto-list">
+                    <li>Tambah anggota di tab Hadir</li>
+                    <li>Tandai siapa yang hadir hari ini</li>
+                    <li>Ketuk "Undi Tim 2v2" lalu catat skor</li>
+                </ol>
+            </div>
+
             <div id="last-match-banner" class="card banner-success hidden"></div>
 
             <!-- Panel Ringkas Pemain Siap & Tombol Istirahat di Halaman Undian -->
@@ -92,6 +101,7 @@
                         📝 Input Hasil Akhir
                     </button>
                 </div>
+                <p class="helper-hint mode-hint">Skor Live: ketuk +1 tiap poin selama match. Input Hasil Akhir: ketik skor set yang sudah selesai.</p>
 
                 <!-- MODE 1: SKOR LIVE -->
                 <div class="card" id="panel-score-live">

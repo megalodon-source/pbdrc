@@ -36,7 +36,7 @@ function pbdrc_shuffle_secure(array $items): array
  */
 function pbdrc_draw_teams(PDO $pdo, string $date): array
 {
-    $totalMembers = (int) $pdo->query('SELECT COUNT(*) FROM members')->fetchColumn();
+    $totalMembers = (int) $pdo->query('SELECT COUNT(*) FROM members WHERE active = 1')->fetchColumn();
     if ($totalMembers === 0) {
         return ['ok' => false, 'error' => 'Belum ada anggota. Tambah anggota dulu.'];
     }
@@ -45,7 +45,7 @@ function pbdrc_draw_teams(PDO $pdo, string $date): array
         'SELECT m.id, m.name, a.resting
          FROM attendance_days a
          INNER JOIN members m ON m.id = a.member_id
-         WHERE a.date = :date AND a.present = 1
+         WHERE a.date = :date AND a.present = 1 AND m.active = 1
          ORDER BY m.name COLLATE NOCASE ASC'
     );
     $stmt->execute([':date' => $date]);

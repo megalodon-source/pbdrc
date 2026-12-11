@@ -25,8 +25,37 @@
         liveMatch: null,
         scoreMode: 'live',    // 'live' | 'final'
         lastSavedSummary: null,
+        editingMemberId: null,
+        editingDraftName: '',
+        editingError: '',
         busy: false
     };
+
+    async function memberApiRequest(url, method, bodyObj) {
+        const opts = {
+            method: method,
+            headers: { 'Accept': 'application/json' },
+            cache: 'no-store'
+        };
+        if (bodyObj !== undefined) {
+            opts.headers['Content-Type'] = 'application/json';
+            opts.body = JSON.stringify(bodyObj);
+        }
+        const response = await fetch(url, opts);
+        let data = null;
+        try {
+            data = await response.json();
+        } catch (e) {
+            data = null;
+        }
+        if (!response.ok) {
+            const msg = (data && data.error) ? data.error : ('Permintaan gagal (HTTP ' + response.status + ')');
+            const err = new Error(msg);
+            err.status = response.status;
+            throw err;
+        }
+        return data;
+    }
 
     let sseStream = null;
     let liveSyncTimer = null;
@@ -208,6 +237,12 @@
     function renderDrawAndMatch() {
         const stats = getAttendanceStats();
 
+        // U-03: Tampilkan kartu "Cara Main (3 langkah)" saat belum ada anggota, sembunyikan setelah anggota pertama ditambahkan
+        const howtoCard = $('howto-card');
+        if (howtoCard) {
+            howtoCard.classList.toggle('hidden', state.members.length > 0);
+        }
+
         // Last saved match banner
         const banner = $('last-match-banner');
         if (state.lastSavedSummary && !state.liveMatch) {
@@ -218,7 +253,7 @@
                 '<button type="button" class="btn btn-primary btn-block" id="btn-draw-after-save">🎲 Undi Tim Baru</button>';
             const btnAfter = $('btn-draw-after-save');
             if (btnAfter) {
-                btnAfter.addEventListener('click', handleDrawTeam);
+                btnAfter.addEventListener('click', function () { handleDrawTeam(false); });
             }
         } else {
             banner.classList.add('hidden');
@@ -441,14 +476,33 @@
             const att = state.attendance[m.id] || { present: 0, resting: 0 };
             const isPresent = att.present === 1;
             const isResting = isPresent && att.resting === 1;
+            const isEditing = state.editingMemberId === m.id;
 
             const rowCls = 'member-row' + (isResting ? ' is-resting' : (isPresent ? ' is-present' : ''));
+
+            if (isEditing) {
+                const errHtml = state.editingError
+                    ? '<div class="alert alert-danger member-edit-error">' + escapeHtml(state.editingError) + '</div>'
+                    : '';
+                return '<div class="' + rowCls + '" data-editing-id="' + escapeHtml(m.id) + '">' +
+                    '<div class="member-edit-wrap">' +
+                        '<div class="member-edit-row">' +
+                            '<input type="text" class="member-edit-input" id="input-edit-member" value="' + escapeHtml(state.editingDraftName) + '" maxlength="60" autocomplete="off" aria-label="Edit nama anggota">' +
+                            '<button type="button" class="btn btn-sm btn-primary" data-action="save-edit" data-id="' + escapeHtml(m.id) + '">Simpan</button>' +
+                            '<button type="button" class="btn btn-sm btn-outline" data-action="cancel-edit" data-id="' + escapeHtml(m.id) + '">Batal</button>' +
+                        '</div>' +
+                        errHtml +
+                    '</div>' +
+                '</div>';
+            }
+
             const statusText = !isPresent ? 'Tidak hadir hari ini' : (isResting ? 'Hadir · Sedang Istirahat' : 'Hadir · Siap Main');
 
+            // U-05: Tombol hanya menampilkan aksi (status sudah ditampilkan di baris meta)
             const restBtn = isPresent
-                ? '<button type="button" class="btn btn-sm ' + (isResting ? 'btn-rest-on' : 'btn-rest-off') +
+                ? '<button type="button" class="btn btn-sm ' + (isResting ? 'btn-rest-off' : 'btn-rest-on') +
                     '" data-action="rest" data-id="' + escapeHtml(m.id) + '">' +
-                    (isResting ? '☕ Istirahat (Klik: Siap)' : '⚡ Siap Main (Klik: Istirahat)') +
+                    (isResting ? '⚡ Siap Main' : '☕ Istirahat') +
                     '</button>'
                 : '';
 
@@ -463,9 +517,32 @@
                     (isPresent ? '✓ Hadir' : '+ Tandai Hadir') +
                     '</button>' +
                     restBtn +
+                    '<button type="button" class="btn btn-sm btn-outline" data-action="edit" data-id="' + escapeHtml(m.id) + '">✏️ Edit</button>' +
+                    '<button type="button" class="btn btn-sm btn-outline text-danger" data-action="delete" data-id="' + escapeHtml(m.id) + '">🗑️ Hapus</button>' +
                 '</div>' +
             '</div>';
         }).join('');
+
+        const editInput = $('input-edit-member');
+        if (editInput) {
+            editInput.addEventListener('input', function () {
+                state.editingDraftName = editInput.value;
+            });
+            editInput.addEventListener('keydown', function (evt) {
+                if (evt.key === 'Enter') {
+                    evt.preventDefault();
+                    handleSaveEditMember(state.editingMemberId);
+                } else if (evt.key === 'Escape') {
+                    evt.preventDefault();
+                    state.editingMemberId = null;
+                    state.editingDraftName = '';
+                    state.editingError = '';
+                    renderAttendance();
+                }
+            });
+            editInput.focus();
+            editInput.setSelectionRange(editInput.value.length, editInput.value.length);
+        }
 
         list.querySelectorAll('button[data-action]').forEach(function (btn) {
             btn.addEventListener('click', function () {
@@ -478,6 +555,25 @@
                 } else if (action === 'rest') {
                     const nextRest = att.resting === 1 ? 0 : 1;
                     handleToggleAttendance(memberId, 1, nextRest);
+                } else if (action === 'edit') {
+                    const memberObj = state.members.find(function (x) { return x.id === memberId; });
+                    if (!memberObj) return;
+                    state.editingMemberId = memberId;
+                    state.editingDraftName = memberObj.name;
+                    state.editingError = '';
+                    renderAttendance();
+                } else if (action === 'cancel-edit') {
+                    state.editingMemberId = null;
+                    state.editingDraftName = '';
+                    state.editingError = '';
+                    renderAttendance();
+                } else if (action === 'save-edit') {
+                    handleSaveEditMember(memberId);
+                } else if (action === 'delete') {
+                    const memberObj = state.members.find(function (x) { return x.id === memberId; });
+                    if (memberObj) {
+                        handleDeleteMember(memberObj);
+                    }
                 }
             });
         });
@@ -620,6 +716,48 @@
         }
     }
 
+    async function handleSaveEditMember(memberId) {
+        if (!memberId) return;
+        const input = $('input-edit-member');
+        const nextName = (input ? input.value : state.editingDraftName || '').trim();
+        if (!nextName) {
+            state.editingError = 'Nama anggota wajib diisi.';
+            renderAttendance();
+            return;
+        }
+        try {
+            const res = await memberApiRequest('/api/members/' + encodeURIComponent(memberId), 'PUT', { name: nextName });
+            const savedName = (res && res.member && res.member.name) ? res.member.name : nextName;
+            state.editingMemberId = null;
+            state.editingDraftName = '';
+            state.editingError = '';
+            showToast('Nama anggota diubah menjadi "' + savedName + '".');
+            await refreshAll(false);
+        } catch (err) {
+            state.editingError = err.message || 'Gagal mengubah nama anggota.';
+            renderAttendance();
+        }
+    }
+
+    async function handleDeleteMember(memberObj) {
+        const msg = 'Hapus anggota "' + memberObj.name + '"? Anggota tidak akan muncul lagi di daftar hadir dan undian, tapi riwayat match dan poin yang sudah tercatat tetap tersimpan.';
+        if (!window.confirm(msg)) {
+            return;
+        }
+        try {
+            await memberApiRequest('/api/members/' + encodeURIComponent(memberObj.id), 'DELETE');
+            if (state.editingMemberId === memberObj.id) {
+                state.editingMemberId = null;
+                state.editingDraftName = '';
+                state.editingError = '';
+            }
+            showToast('Anggota "' + memberObj.name + '" dihapus.');
+            await refreshAll(false);
+        } catch (err) {
+            showToast(err.message || 'Gagal menghapus anggota.', true);
+        }
+    }
+
     async function handleToggleAttendance(memberId, present, resting) {
         try {
             // Optimistic local update for snappy mobile feel
@@ -636,7 +774,20 @@
         }
     }
 
-    async function handleDrawTeam() {
+    async function handleDrawTeam(isRedraw) {
+        // U-02: Minta konfirmasi bila Undi Ulang dipicu saat skor sudah dimasukkan
+        if (isRedraw === true && state.liveMatch) {
+            const lm = state.liveMatch;
+            const hasScore =
+                Number(lm.set1_a || 0) > 0 ||
+                Number(lm.set1_b || 0) > 0 ||
+                Number(lm.set2_a || 0) > 0 ||
+                Number(lm.set2_b || 0) > 0;
+            if (hasScore && !window.confirm('Undi ulang akan membuang skor match ini. Lanjutkan?')) {
+                return;
+            }
+        }
+
         const errBox = $('draw-error-box');
         errBox.classList.add('hidden');
         try {
@@ -656,6 +807,10 @@
 
     async function handleCancelMatch() {
         if (!state.liveMatch) return;
+        // U-01: Konfirmasi sebelum membatalkan match agar skor tidak hilang tanpa sengaja
+        if (!window.confirm('Batalkan match ini? Skor yang sudah dimasukkan akan hilang.')) {
+            return;
+        }
         state.liveMatch = null;
         clearFinalFormInputs();
         renderDrawAndMatch();
@@ -850,8 +1005,8 @@
         });
 
         $('form-add-member').addEventListener('submit', handleAddMember);
-        $('btn-draw-team').addEventListener('click', handleDrawTeam);
-        $('btn-redraw-team').addEventListener('click', handleDrawTeam);
+        $('btn-draw-team').addEventListener('click', function () { handleDrawTeam(false); });
+        $('btn-redraw-team').addEventListener('click', function () { handleDrawTeam(true); });
         $('btn-cancel-match').addEventListener('click', handleCancelMatch);
 
         $('mode-btn-live').addEventListener('click', function () {

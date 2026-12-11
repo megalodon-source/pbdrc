@@ -262,6 +262,96 @@ try {
     assert_true($persistedCount === 3, 'NFR-05: data match tersimpan permanen di file SQLite');
     $freshPdo = null;
 
+    // --- Part 1: Edit (PUT) & Soft Delete (DELETE) & Reaktivasi Anggota ---
+    // 1. Rename berhasil (Andi -> Andika) & riwayat/leaderboard tetap menyambung lewat id yang sama
+    $renameOk = call_api('PUT', '/api/members/' . $memberIds['Andi'], [], ['name' => 'Andika']);
+    assert_true(
+        $renameOk['status'] === 200 && $renameOk['body']['member']['id'] === $memberIds['Andi'] && $renameOk['body']['member']['name'] === 'Andika',
+        'Edit anggota: rename Andi -> Andika berhasil (200) dengan id tetap'
+    );
+
+    // 2. Rename ke nama anggota lain (case-insensitive) ditolak 409
+    $renameDup = call_api('PUT', '/api/members/' . $memberIds['Andi'], [], ['name' => 'bUdI']);
+    assert_true(
+        $renameDup['status'] === 409 && str_contains($renameDup['body']['error'], 'sudah dipakai anggota lain'),
+        'Edit anggota: rename ke nama anggota lain ditolak 409'
+    );
+
+    // 3. Rename kosong ditolak 422
+    $renameEmpty = call_api('PUT', '/api/members/' . $memberIds['Andi'], [], ['name' => '   ']);
+    assert_true($renameEmpty['status'] === 422, 'Edit anggota: rename nama kosong ditolak 422');
+
+    // 4. Rename id tidak dikenal ditolak 404
+    $rename404 = call_api('PUT', '/api/members/id-tidak-ada', [], ['name' => 'Baru']);
+    assert_true($rename404['status'] === 404, 'Edit anggota: id tidak dikenal ditolak 404');
+
+    // 5. Soft delete anggota yang punya riwayat match (Andika): hilang dari GET /api/members & undian,
+    //    tetapi namanya TETAP muncul di riwayat match dan leaderboard
+    $delOk = call_api('DELETE', '/api/members/' . $memberIds['Andi']);
+    assert_true($delOk['status'] === 200 && $delOk['body']['ok'] === true, 'Hapus anggota: soft delete berhasil (200)');
+
+    $delAgain = call_api('DELETE', '/api/members/' . $memberIds['Andi']);
+    assert_true($delAgain['status'] === 404, 'Hapus anggota: hapus ulang anggota nonaktif ditolak 404');
+
+    $activeList = call_api('GET', '/api/members')['body']['members'];
+    $activeIds = array_column($activeList, 'id');
+    assert_true(!in_array($memberIds['Andi'], $activeIds, true), 'Hapus anggota: anggota nonaktif tidak muncul di GET /api/members');
+
+    // Pastikan anggota nonaktif yang sebelumnya hadir hari ke-2 tidak bisa terundi lagi (sisa 3 siap -> 422)
+    $drawAfterSoftDel = call_api('POST', '/api/draw', [], ['date' => $day2]);
+    assert_true($drawAfterSoftDel['status'] === 422, 'Hapus anggota: anggota nonaktif tidak masuk undian (sisa 3 siap -> ditolak)');
+
+    // Pastikan nama anggota nonaktif tetap tampil di riwayat & leaderboard
+    $histAfterDel = call_api('GET', '/api/matches')['body']['matches'];
+    $lbAfterDel = call_api('GET', '/api/leaderboard')['body'];
+    $histHasAndika = false;
+    foreach ($histAfterDel as $hm) {
+        if ($hm['team_a_1_name'] === 'Andika' || $hm['team_a_2_name'] === 'Andika') {
+            $histHasAndika = true;
+            break;
+        }
+    }
+    $lbHasAndika = false;
+    foreach ($lbAfterDel['pairs'] as $p) {
+        if (str_contains($p['pair_name'], 'Andika')) {
+            $lbHasAndika = true;
+            break;
+        }
+    }
+    assert_true($histHasAndika && $lbHasAndika, 'Hapus anggota: nama anggota nonaktif tetap tampil di riwayat match dan leaderboard');
+
+    // 6. Tambah anggota baru dengan nama anggota nonaktif -> REAKTIVASI (bukan 409, id sama)
+    $reactivate = call_api('POST', '/api/members', [], ['name' => 'andika']);
+    assert_true(
+        $reactivate['status'] === 201 && $reactivate['body']['member']['id'] === $memberIds['Andi'],
+        'Reaktivasi anggota: POST nama anggota nonaktif mengaktifkan kembali id lama (bukan 409)'
+    );
+    $activeListAfter = call_api('GET', '/api/members')['body']['members'];
+    assert_true(in_array($memberIds['Andi'], array_column($activeListAfter, 'id'), true), 'Reaktivasi anggota: muncul kembali di GET /api/members');
+
+    // 7. Migrasi idempoten pada database lama tanpa kolom `active`
+    $legacyDb = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'pbdrc_legacy_' . bin2hex(random_bytes(4)) . '.db';
+    try {
+        $legacyRaw = new PDO('sqlite:' . $legacyDb);
+        $legacyRaw->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $legacyRaw->exec('CREATE TABLE members (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, created_at TEXT NOT NULL)');
+        $legacyRaw->exec("INSERT INTO members (id, name, created_at) VALUES ('leg-1', 'Pemain Lama', '2026-12-01T08:00:00+08:00')");
+        $legacyRaw = null;
+
+        $migratedPdo = pbdrc_get_db($legacyDb);
+        $rowLegacy = $migratedPdo->query("SELECT id, name, active FROM members WHERE id = 'leg-1'")->fetch();
+        assert_true(
+            $rowLegacy !== false && $rowLegacy['name'] === 'Pemain Lama' && (int) $rowLegacy['active'] === 1,
+            'Migrasi DB: kolom active ditambahkan idempoten tanpa menghapus data lama'
+        );
+    } finally {
+        foreach ([$legacyDb, $legacyDb . '-wal', $legacyDb . '-shm', $legacyDb . '.event_version'] as $lf) {
+            if (is_file($lf)) {
+                @unlink($lf);
+            }
+        }
+    }
+
     echo "\n========================================\n";
     echo "UNIT TEST SUMMARY: {$passed} PASSED, {$failed} FAILED\n";
     echo "========================================\n";
