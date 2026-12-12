@@ -1,0 +1,54 @@
+name: Deploy PBDRC ke Rumahweb
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tambah .htaccess hosting
+        run: |
+          cat > public/.htaccess <<'EOF'
+          Options -Indexes
+          RewriteEngine On
+
+          # Nonaktifkan kompresi/buffering untuk SSE realtime (/api/events)
+          RewriteRule ^api/events$ api/index.php [L,QSA,E=no-gzip:1]
+
+          RewriteCond %{REQUEST_FILENAME} !-f
+          RewriteCond %{REQUEST_FILENAME} !-d
+          RewriteRule ^api/ api/index.php [L,QSA]
+          EOF
+
+      - name: Deploy via FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          server-dir: ./
+          exclude: |
+            **/.git*
+            **/.git*/**
+            data/
+            data/**
+            logs/
+            logs/**
+            run/
+            run/**
+            runtime/
+            runtime/**
+            backups/
+            backups/**
+            .env*
+            deploy/**
+            scripts/**
+            tests/**
+            docs/**
+            *.md
+            router_dev.php
