@@ -755,14 +755,12 @@ html, body {
 
 .member-row {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 10px;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
     background: var(--surface-soft);
-    flex-wrap: wrap;
 }
 
 .member-row.is-present {
@@ -775,26 +773,92 @@ html, body {
     border-color: #fcd34d;
 }
 
+.member-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: nowrap;
+}
+
 .member-info {
-    min-width: 110px;
+    min-width: 0;
     flex: 1;
 }
 
 .member-name {
     font-weight: 700;
     font-size: 15px;
-    word-break: break-word;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .member-meta {
     font-size: 12px;
     color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-.member-controls {
+.member-icon-actions {
     display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.btn-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    flex-shrink: 0;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 17px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 0.15s ease, opacity 0.15s ease, transform 0.08s ease;
+}
+
+.btn-icon:hover {
+    background: rgba(16, 36, 27, 0.06);
+}
+
+.btn-icon:active {
+    transform: scale(0.95);
+}
+
+.btn-icon-danger {
+    color: var(--danger);
+    opacity: 0.78;
+}
+
+.btn-icon-danger:hover {
+    background: var(--danger-bg);
+    opacity: 1;
+}
+
+.member-actions {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    flex-wrap: nowrap;
+}
+
+.member-actions .btn {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 10px;
 }
 
 .member-edit-wrap {
@@ -1263,9 +1327,17 @@ html, body {
         flex-shrink: 0;
     }
 
-    .member-controls .btn-sm {
+    .member-header {
+        gap: 6px;
+    }
+
+    .member-actions {
+        gap: 6px;
+    }
+
+    .member-actions .btn {
         min-height: 44px;
-        padding: 8px 10px;
+        padding: 8px 8px;
         font-size: 13px;
     }
 
@@ -1393,8 +1465,7 @@ html, body {
     }
 
     .member-row {
-        flex-wrap: nowrap;
-        padding: 12px 14px;
+        padding: 14px 16px;
     }
 
     .bottom-nav {

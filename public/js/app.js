@@ -18,8 +18,10 @@
         ACTION_DELETE: 'delete',
         ACTION_SAVE_EDIT: 'save-edit',
         ACTION_CANCEL_EDIT: 'cancel-edit',
-        LABEL_BTN_EDIT: '✏️ Edit',
-        LABEL_BTN_DELETE: '🗑️ Hapus',
+        LABEL_BTN_EDIT: '✏️',
+        LABEL_BTN_DELETE: '🗑️',
+        ARIA_EDIT_PREFIX: 'Edit ',
+        ARIA_DELETE_PREFIX: 'Hapus ',
         LABEL_BTN_SAVE: 'Simpan',
         LABEL_BTN_CANCEL: 'Batal',
         LABEL_BTN_READY: '⚡ Siap Main',
@@ -542,19 +544,26 @@
                     '</button>'
                 : '';
 
+            const editAria = escapeHtml(UI_CFG.ARIA_EDIT_PREFIX + m.name);
+            const deleteAria = escapeHtml(UI_CFG.ARIA_DELETE_PREFIX + m.name);
+
             return '<div class="' + rowCls + '">' +
-                '<div class="member-info">' +
-                    '<div class="member-name">' + escapeHtml(m.name) + '</div>' +
-                    '<div class="member-meta">' + statusText + '</div>' +
+                '<div class="member-header">' +
+                    '<div class="member-info">' +
+                        '<div class="member-name">' + escapeHtml(m.name) + '</div>' +
+                        '<div class="member-meta">' + statusText + '</div>' +
+                    '</div>' +
+                    '<div class="member-icon-actions">' +
+                        '<button type="button" class="btn-icon" data-action="' + UI_CFG.ACTION_EDIT + '" data-id="' + escapeHtml(m.id) + '" aria-label="' + editAria + '">' + UI_CFG.LABEL_BTN_EDIT + '</button>' +
+                        '<button type="button" class="btn-icon btn-icon-danger" data-action="' + UI_CFG.ACTION_DELETE + '" data-id="' + escapeHtml(m.id) + '" aria-label="' + deleteAria + '">' + UI_CFG.LABEL_BTN_DELETE + '</button>' +
+                    '</div>' +
                 '</div>' +
-                '<div class="member-controls">' +
+                '<div class="member-actions">' +
                     '<button type="button" class="btn btn-sm ' + (isPresent ? 'btn-present-on' : 'btn-present-off') +
                     '" data-action="present" data-id="' + escapeHtml(m.id) + '">' +
                     (isPresent ? '✓ Hadir' : '+ Tandai Hadir') +
                     '</button>' +
                     restBtn +
-                    '<button type="button" class="btn btn-sm btn-outline" data-action="' + UI_CFG.ACTION_EDIT + '" data-id="' + escapeHtml(m.id) + '">' + UI_CFG.LABEL_BTN_EDIT + '</button>' +
-                    '<button type="button" class="btn btn-sm btn-outline text-danger" data-action="' + UI_CFG.ACTION_DELETE + '" data-id="' + escapeHtml(m.id) + '">' + UI_CFG.LABEL_BTN_DELETE + '</button>' +
                 '</div>' +
             '</div>';
         }).join('');
