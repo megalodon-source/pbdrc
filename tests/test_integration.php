@@ -228,6 +228,69 @@ try {
         'AC-010: Klien kedua melihat leaderboard pasangan yang sama persis (2 poin) tanpa login'
     );
 
+    // 5. Setup manual: tambah pemain ke-5, mulai match manual, tolak saat berjalan, simpan hasilnya
+    $rYoga = http_json('POST', "{$baseApi}/api/members", ['name' => 'Yoga']);
+    check($rYoga['status'] === 201, 'HTTP POST /api/members (Yoga)');
+    $ids['Yoga'] = $rYoga['json']['member']['id'];
+    http_json('POST', "{$baseApi}/api/attendance", [
+        'member_id' => $ids['Yoga'],
+        'date' => $today,
+        'present' => 1,
+        'resting' => 0,
+    ]);
+
+    $manual = http_json('POST', "{$baseApi}/api/manual-match", [
+        'date' => $today,
+        'team_a' => [$ids['Raka'], $ids['Sinta']],
+        'team_b' => [$ids['Tono'], $ids['Wati']],
+    ]);
+    check($manual['status'] === 200 && isset($manual['json']['live_match']['team_a']), 'HTTP POST /api/manual-match menghasilkan live_match');
+    $lmManual = $manual['json']['live_match'];
+    check(
+        $lmManual['team_a'][0]['id'] === $ids['Raka']
+        && $lmManual['team_a'][1]['id'] === $ids['Sinta']
+        && $lmManual['team_b'][0]['id'] === $ids['Tono']
+        && $lmManual['team_b'][1]['id'] === $ids['Wati'],
+        'Manual: susunan tim persis seperti pilihan'
+    );
+    check(
+        count($lmManual['waiting']) === 1 && $lmManual['waiting'][0]['id'] === $ids['Yoga'],
+        'Manual: pemain siap yang tidak terpilih otomatis menunggu'
+    );
+    check(
+        array_keys($lmManual) === array_keys($lm)
+        && !isset($lmManual['manual']) && !isset($lmManual['source']),
+        'Manual: bentuk live_match identik undian, tanpa penanda manual'
+    );
+
+    $manualWhileRunning = http_json('POST', "{$baseApi}/api/manual-match", [
+        'date' => $today,
+        'team_a' => [$ids['Raka'], $ids['Tono']],
+        'team_b' => [$ids['Sinta'], $ids['Wati']],
+    ]);
+    check($manualWhileRunning['status'] === 409, 'Manual: ditolak saat match lain masih berjalan');
+
+    $saveManual = http_json('POST', "{$baseApi}/api/matches", [
+        'date' => $today,
+        'team_a_1' => $lmManual['team_a'][0]['id'],
+        'team_a_2' => $lmManual['team_a'][1]['id'],
+        'team_b_1' => $lmManual['team_b'][0]['id'],
+        'team_b_2' => $lmManual['team_b'][1]['id'],
+        'set_count' => 2,
+        'set1_a' => 21,
+        'set1_b' => 10,
+        'set2_a' => 21,
+        'set2_b' => 12,
+    ]);
+    check($saveManual['status'] === 201, 'Hasil match manual tersimpan sama seperti match undian');
+
+    $lbAfterManual = http_json('GET', "{$baseApi}/api/leaderboard");
+    $pairNamesAfterManual = array_column($lbAfterManual['json']['pairs'], 'pair_name');
+    check(
+        in_array('Raka & Sinta', $pairNamesAfterManual, true),
+        'Manual: poin pasangan match manual masuk leaderboard'
+    );
+
     echo "\n================================================\n";
     echo "INTEGRATION TEST SUMMARY: {$passed} PASSED, {$failed} FAILED\n";
     echo "================================================\n";

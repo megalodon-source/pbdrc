@@ -55,15 +55,52 @@
                 <p class="helper-hint" id="draw-rest-hint">Ketuk nama pemain hadir di atas untuk berganti status <strong>Siap Main</strong> / <strong>Istirahat</strong>.</p>
             </div>
 
-            <!-- Panel A: Belum ada match aktif (Tombol Undi) -->
+            <!-- Panel A: Belum ada match aktif (Undian / Manual) -->
             <div class="card draw-cta-card" id="draw-idle-card">
                 <div id="draw-error-box" class="alert alert-warning hidden"></div>
-                <button type="button" class="btn btn-primary btn-xl btn-block" id="btn-draw-team">
-                    🎲 Undi Tim 2v2
-                </button>
-                <p class="helper-hint center-text">
-                    Ganda 2v2 diacak dari pemain hadir yang siap main. Normal 2 set rally point 21 (pengecualian 1 set tersedia).
-                </p>
+
+                <div class="mode-switch formation-switch" role="tablist" aria-label="Cara membentuk tim">
+                    <button type="button" class="mode-btn active" id="formation-btn-draw" role="tab" aria-selected="true">
+                        🎲 Undian
+                    </button>
+                    <button type="button" class="mode-btn" id="formation-btn-manual" role="tab" aria-selected="false">
+                        ✋ Manual
+                    </button>
+                </div>
+
+                <div id="formation-panel-draw">
+                    <button type="button" class="btn btn-primary btn-xl btn-block" id="btn-draw-team">
+                        🎲 Undi Tim 2v2
+                    </button>
+                    <p class="helper-hint center-text">
+                        Ganda 2v2 diacak dari pemain hadir yang siap main. Normal 2 set rally point 21 (pengecualian 1 set tersedia).
+                    </p>
+                </div>
+
+                <div id="formation-panel-manual" class="hidden">
+                    <div class="manual-teams">
+                        <div class="manual-team-group manual-team-a">
+                            <span class="team-tag">TIM A</span>
+                            <label class="manual-select-label" for="manual-team-a-1">Pemain 1</label>
+                            <select id="manual-team-a-1" class="select-input manual-player-select" data-manual-slot="0"></select>
+                            <label class="manual-select-label" for="manual-team-a-2">Pemain 2</label>
+                            <select id="manual-team-a-2" class="select-input manual-player-select" data-manual-slot="1"></select>
+                        </div>
+                        <div class="manual-team-group manual-team-b">
+                            <span class="team-tag">TIM B</span>
+                            <label class="manual-select-label" for="manual-team-b-1">Pemain 1</label>
+                            <select id="manual-team-b-1" class="select-input manual-player-select" data-manual-slot="2"></select>
+                            <label class="manual-select-label" for="manual-team-b-2">Pemain 2</label>
+                            <select id="manual-team-b-2" class="select-input manual-player-select" data-manual-slot="3"></select>
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-xl btn-block" id="btn-start-manual" disabled>
+                        ✋ Mulai Match Manual
+                    </button>
+                    <p class="helper-hint center-text">
+                        Pilih 4 pemain hadir yang siap main. Pemain siap lain otomatis menunggu giliran berikutnya.
+                    </p>
+                </div>
             </div>
 
             <!-- Panel B: Match Aktif (Tim Terundi + Mode Skor Live / Input Hasil Akhir) -->

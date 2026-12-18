@@ -352,6 +352,110 @@ try {
         }
     }
 
+    // --- Leaderboard: anggota nonaktif tanpa pertandingan keluar dari statistik per orang ---
+    $ujiNonaktif = call_api('POST', '/api/members', [], ['name' => 'Uji Nonaktif']);
+    $ujiNonaktifId = $ujiNonaktif['body']['member']['id'];
+    // Kehadiran saja (tanpa pertandingan) tidak cukup untuk tetap tampil sesudah nonaktif
+    call_api('POST', '/api/attendance', [], ['member_id' => $ujiNonaktifId, 'date' => $day2, 'present' => 1, 'resting' => 0]);
+    call_api('DELETE', '/api/members/' . $ujiNonaktifId);
+
+    $ujiAktif = call_api('POST', '/api/members', [], ['name' => 'Uji Aktif']);
+    $ujiAktifId = $ujiAktif['body']['member']['id'];
+
+    $lbFilter = call_api('GET', '/api/leaderboard')['body'];
+    $indNamesAfterFilter = array_column($lbFilter['individuals'], 'name');
+    assert_true(
+        !in_array('Uji Nonaktif', $indNamesAfterFilter, true),
+        'Leaderboard: anggota nonaktif tanpa pertandingan tidak tampil di statistik per orang'
+    );
+    assert_true(
+        in_array('Uji Aktif', $indNamesAfterFilter, true) && in_array('Andika', $indNamesAfterFilter, true),
+        'Leaderboard: anggota aktif tanpa pertandingan dan anggota yang pernah main tetap tampil'
+    );
+
+    // --- Setup manual: validasi pool hadir & siap yang sama dengan undian ---
+    $day3 = '2026-12-12';
+    foreach (['Andi', 'Budi', 'Cici', 'Dedi', 'Eka'] as $n) {
+        call_api('POST', '/api/attendance', [], ['member_id' => $memberIds[$n], 'date' => $day3, 'present' => 1, 'resting' => 0]);
+    }
+    call_api('POST', '/api/attendance', [], ['member_id' => $memberIds['Fajar'], 'date' => $day3, 'present' => 1, 'resting' => 1]);
+
+    $manualDup = call_api('POST', '/api/manual-match', [], [
+        'date' => $day3,
+        'team_a' => [$memberIds['Andi'], $memberIds['Andi']],
+        'team_b' => [$memberIds['Cici'], $memberIds['Dedi']],
+    ]);
+    assert_true($manualDup['status'] === 422, 'Manual: pemain duplikat ditolak 422');
+
+    $manualResting = call_api('POST', '/api/manual-match', [], [
+        'date' => $day3,
+        'team_a' => [$memberIds['Andi'], $memberIds['Fajar']],
+        'team_b' => [$memberIds['Cici'], $memberIds['Dedi']],
+    ]);
+    assert_true($manualResting['status'] === 422, 'Manual: pemain istirahat ditolak 422');
+
+    $manualAbsent = call_api('POST', '/api/manual-match', [], [
+        'date' => $day3,
+        'team_a' => [$memberIds['Andi'], $memberIds['Gita']],
+        'team_b' => [$memberIds['Cici'], $memberIds['Dedi']],
+    ]);
+    assert_true($manualAbsent['status'] === 422, 'Manual: pemain tidak hadir ditolak 422');
+
+    $manualInactive = call_api('POST', '/api/manual-match', [], [
+        'date' => $day3,
+        'team_a' => [$memberIds['Andi'], $ujiNonaktifId],
+        'team_b' => [$memberIds['Cici'], $memberIds['Dedi']],
+    ]);
+    assert_true($manualInactive['status'] === 422, 'Manual: anggota nonaktif ditolak 422');
+
+    $day4 = '2026-12-13';
+    foreach (['Andi', 'Budi', 'Cici'] as $n) {
+        call_api('POST', '/api/attendance', [], ['member_id' => $memberIds[$n], 'date' => $day4, 'present' => 1, 'resting' => 0]);
+    }
+    $manualTooFew = call_api('POST', '/api/manual-match', [], [
+        'date' => $day4,
+        'team_a' => [$memberIds['Andi'], $memberIds['Budi']],
+        'team_b' => [$memberIds['Cici'], $memberIds['Dedi']],
+    ]);
+    assert_true(
+        $manualTooFew['status'] === 422 && str_contains($manualTooFew['body']['error'], 'minimal 4'),
+        'Manual: kurang dari 4 pemain siap ditolak dengan pesan yang sama seperti undian'
+    );
+
+    $manualOk = call_api('POST', '/api/manual-match', [], [
+        'date' => $day3,
+        'team_a' => [$memberIds['Andi'], $memberIds['Budi']],
+        'team_b' => [$memberIds['Cici'], $memberIds['Dedi']],
+    ]);
+    assert_true($manualOk['status'] === 200, 'Manual: setup 4 pemain siap berhasil');
+    $lmManual = $manualOk['body']['live_match'];
+    assert_true(
+        $lmManual['team_a'][0]['id'] === $memberIds['Andi']
+        && $lmManual['team_a'][1]['id'] === $memberIds['Budi']
+        && $lmManual['team_b'][0]['id'] === $memberIds['Cici']
+        && $lmManual['team_b'][1]['id'] === $memberIds['Dedi'],
+        'Manual: susunan tim persis seperti pilihan'
+    );
+    assert_true(
+        count($lmManual['waiting']) === 1 && $lmManual['waiting'][0]['id'] === $memberIds['Eka'],
+        'Manual: pemain siap yang tidak terpilih otomatis menunggu'
+    );
+    assert_true(
+        $lmManual['current_set'] === 1
+        && $lmManual['set1_a'] === 0 && $lmManual['set1_b'] === 0
+        && !isset($lmManual['manual']) && !isset($lmManual['source']),
+        'Manual: bentuk live_match identik undian, tanpa penanda manual'
+    );
+
+    $manualWhileRunning = call_api('POST', '/api/manual-match', [], [
+        'date' => $day3,
+        'team_a' => [$memberIds['Andi'], $memberIds['Cici']],
+        'team_b' => [$memberIds['Budi'], $memberIds['Dedi']],
+    ]);
+    assert_true($manualWhileRunning['status'] === 409, 'Manual: ditolak saat match lain masih berjalan');
+
+    call_api('POST', '/api/live', [], ['live_match' => null]);
+
     echo "\n========================================\n";
     echo "UNIT TEST SUMMARY: {$passed} PASSED, {$failed} FAILED\n";
     echo "========================================\n";

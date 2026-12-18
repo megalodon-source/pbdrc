@@ -508,6 +508,51 @@ html, body {
     color: #fff;
 }
 
+/* Manual team setup */
+.formation-switch {
+    margin-bottom: 12px;
+}
+
+.manual-teams {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.manual-team-group {
+    min-width: 0;
+    padding: 12px 10px;
+    border-radius: var(--radius-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.manual-team-a {
+    background: var(--team-a-bg);
+    border: 1.5px solid #86efac;
+}
+
+.manual-team-b {
+    background: var(--team-b-bg);
+    border: 1.5px solid #93c5fd;
+}
+
+.manual-team-a .team-tag { color: var(--team-a); }
+.manual-team-b .team-tag { color: var(--team-b); }
+
+.manual-select-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.manual-player-select {
+    min-width: 0;
+    width: 100%;
+}
+
 /* Live Scoreboard */
 .live-top-bar {
     display: flex;

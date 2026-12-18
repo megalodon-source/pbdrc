@@ -40,7 +40,13 @@
         ERR_REQUEST_PREFIX: 'Permintaan gagal (HTTP ',
         ERR_REQUEST_SUFFIX: ')',
         MIN_SCORE_FOR_REDRAW_CONFIRM: 0,
-        MIN_MEMBERS_TO_HIDE_HOWTO: 0
+        MIN_MEMBERS_TO_HIDE_HOWTO: 0,
+        FORMATION_DRAW: 'draw',
+        FORMATION_MANUAL: 'manual',
+        MIN_READY_PLAYERS: 4,
+        MANUAL_SLOT_COUNT: 4,
+        MANUAL_PLACEHOLDER: 'Pilih pemain',
+        TOAST_MANUAL_STARTED: 'Match manual dimulai!'
     });
 
     const state = {
@@ -60,6 +66,8 @@
         },
         liveMatch: null,
         scoreMode: 'live',    // 'live' | 'final'
+        formationMode: 'draw', // 'draw' | 'manual'
+        manualSelection: ['', '', '', ''], // slot 0-1 Tim A, slot 2-3 Tim B
         lastSavedSummary: null,
         editingMemberId: null,
         editingDraftName: '',
@@ -272,6 +280,58 @@
         }
     }
 
+    let lastManualPanelSignature = '';
+
+    function renderFormationPanel(stats) {
+        const isManual = state.formationMode === UI_CFG.FORMATION_MANUAL;
+        const btnDraw = $('formation-btn-draw');
+        const btnManual = $('formation-btn-manual');
+        btnDraw.classList.toggle('active', !isManual);
+        btnDraw.setAttribute('aria-selected', String(!isManual));
+        btnManual.classList.toggle('active', isManual);
+        btnManual.setAttribute('aria-selected', String(isManual));
+        $('formation-panel-draw').classList.toggle('hidden', isManual);
+        $('formation-panel-manual').classList.toggle('hidden', !isManual);
+        if (!isManual) {
+            lastManualPanelSignature = '';
+            return;
+        }
+
+        const readyPlayers = stats.presentMembers.filter(function (p) { return !p.resting; });
+        const readyIds = readyPlayers.map(function (p) { return p.id; });
+
+        // Buang pilihan yang sudah tidak siap lagi atau terduplikat antar slot
+        const seen = {};
+        state.manualSelection = state.manualSelection.map(function (id) {
+            if (!id || readyIds.indexOf(id) === -1 || seen[id]) return '';
+            seen[id] = true;
+            return id;
+        });
+
+        const signature = readyIds.join(',') + '|' + state.manualSelection.join(',');
+        if (signature === lastManualPanelSignature) return;
+        lastManualPanelSignature = signature;
+
+        document.querySelectorAll('.manual-player-select').forEach(function (select) {
+            const slot = Number(select.getAttribute('data-manual-slot'));
+            const selectedElsewhere = state.manualSelection.filter(function (id, idx) {
+                return id !== '' && idx !== slot;
+            });
+            const options = ['<option value="">' + escapeHtml(UI_CFG.MANUAL_PLACEHOLDER) + '</option>'];
+            readyPlayers.forEach(function (p) {
+                if (selectedElsewhere.indexOf(p.id) !== -1) return;
+                const selectedAttr = state.manualSelection[slot] === p.id ? ' selected' : '';
+                options.push('<option value="' + escapeHtml(p.id) + '"' + selectedAttr + '>' + escapeHtml(p.name) + '</option>');
+            });
+            select.innerHTML = options.join('');
+            select.value = state.manualSelection[slot];
+        });
+
+        const filledCount = state.manualSelection.filter(function (id) { return id !== ''; }).length;
+        $('btn-start-manual').disabled =
+            filledCount !== UI_CFG.MANUAL_SLOT_COUNT || readyPlayers.length < UI_CFG.MIN_READY_PLAYERS;
+    }
+
     function renderDrawAndMatch() {
         const stats = getAttendanceStats();
 
@@ -344,8 +404,8 @@
                 warn = 'Belum ada anggota. Tambah anggota dulu di tab Hadir.';
             } else if (stats.presentCount > 0 && stats.readyCount === 0) {
                 warn = 'Semua pemain hadir sedang istirahat. Aktifkan minimal 4 pemain ke Siap Main.';
-            } else if (stats.readyCount < 4) {
-                warn = 'Butuh minimal 4 pemain siap main (saat ini siap: ' + stats.readyCount + ' orang).';
+            } else if (stats.readyCount < UI_CFG.MIN_READY_PLAYERS) {
+                warn = 'Butuh minimal ' + UI_CFG.MIN_READY_PLAYERS + ' pemain siap main (saat ini siap: ' + stats.readyCount + ' orang).';
             }
 
             if (warn) {
@@ -354,6 +414,8 @@
             } else {
                 errBox.classList.add('hidden');
             }
+
+            renderFormationPanel(stats);
             return;
         }
 
@@ -853,6 +915,30 @@
         }
     }
 
+    async function handleManualMatch() {
+        const errBox = $('draw-error-box');
+        errBox.classList.add('hidden');
+        try {
+            const res = await Api.startManualMatch(
+                state.today,
+                [state.manualSelection[0], state.manualSelection[1]],
+                [state.manualSelection[2], state.manualSelection[3]]
+            );
+            state.liveMatch = res.live_match;
+            state.lastSavedSummary = null;
+            state.scoreMode = 'live';
+            state.manualSelection = ['', '', '', ''];
+            lastManualPanelSignature = '';
+            clearFinalFormInputs();
+            renderAll();
+            showToast(UI_CFG.TOAST_MANUAL_STARTED);
+        } catch (err) {
+            errBox.textContent = err.message;
+            errBox.classList.remove('hidden');
+            showToast(err.message, true);
+        }
+    }
+
     async function handleCancelMatch() {
         if (!state.liveMatch) return;
         // U-01: Konfirmasi sebelum membatalkan match agar skor tidak hilang tanpa sengaja
@@ -1054,6 +1140,23 @@
 
         $('form-add-member').addEventListener('submit', handleAddMember);
         $('btn-draw-team').addEventListener('click', function () { handleDrawTeam(false); });
+        $('formation-btn-draw').addEventListener('click', function () {
+            state.formationMode = UI_CFG.FORMATION_DRAW;
+            renderDrawAndMatch();
+        });
+        $('formation-btn-manual').addEventListener('click', function () {
+            state.formationMode = UI_CFG.FORMATION_MANUAL;
+            renderDrawAndMatch();
+        });
+        document.querySelectorAll('.manual-player-select').forEach(function (select) {
+            select.addEventListener('change', function () {
+                const slot = Number(select.getAttribute('data-manual-slot'));
+                state.manualSelection[slot] = select.value;
+                lastManualPanelSignature = '';
+                renderFormationPanel(getAttendanceStats());
+            });
+        });
+        $('btn-start-manual').addEventListener('click', handleManualMatch);
         $('btn-redraw-team').addEventListener('click', function () { handleDrawTeam(true); });
         $('btn-cancel-match').addEventListener('click', handleCancelMatch);
 

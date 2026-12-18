@@ -139,6 +139,33 @@ function pbdrc_validate_live_match_draft(array $draft, ?array $existing): array
 }
 
 /**
+ * Bentuk draft live_match awal yang sama untuk undian dan setup manual.
+ *
+ * @param array<int, array{id:string, name:string}> $teamA
+ * @param array<int, array{id:string, name:string}> $teamB
+ * @param array<int, array{id:string, name:string}> $waiting
+ * @return array<string, mixed>
+ */
+function pbdrc_build_live_match(string $date, array $teamA, array $teamB, array $waiting): array
+{
+    return [
+        'id' => pbdrc_uuid(),
+        'date' => $date,
+        'team_a' => $teamA,
+        'team_b' => $teamB,
+        'waiting' => $waiting,
+        'current_set' => 1,
+        'set1_a' => 0,
+        'set1_b' => 0,
+        'set1_locked' => false,
+        'set2_a' => 0,
+        'set2_b' => 0,
+        'set2_locked' => false,
+        'created_at' => pbdrc_now_iso(),
+    ];
+}
+
+/**
  * Dispatcher REST API PBDRC.
  */
 function pbdrc_handle_api_request(string $method, string $path, array $query = [], ?array $body = null): void
@@ -459,21 +486,44 @@ function pbdrc_handle_api_request(string $method, string $path, array $query = [
                 return;
             }
 
-            $liveMatch = [
-                'id' => pbdrc_uuid(),
-                'date' => $date,
-                'team_a' => $draw['team_a'],
-                'team_b' => $draw['team_b'],
-                'waiting' => $draw['waiting'],
-                'current_set' => 1,
-                'set1_a' => 0,
-                'set1_b' => 0,
-                'set1_locked' => false,
-                'set2_a' => 0,
-                'set2_b' => 0,
-                'set2_locked' => false,
-                'created_at' => pbdrc_now_iso(),
-            ];
+            $liveMatch = pbdrc_build_live_match($date, $draw['team_a'], $draw['team_b'], $draw['waiting']);
+
+            pbdrc_set_live_match($pdo, $liveMatch);
+            $version = pbdrc_bump_event_version($pdo, 'team_drawn');
+
+            pbdrc_json_response([
+                'live_match' => $liveMatch,
+                'event_version' => $version,
+            ]);
+            return;
+        }
+
+        // POST /api/manual-match — setup tim manual dari pool hadir & siap yang sama dengan undian
+        if ($method === 'POST' && $path === '/api/manual-match') {
+            $input = $body ?? pbdrc_read_json_body();
+            $date = isset($input['date']) && is_string($input['date']) && trim($input['date']) !== ''
+                ? trim($input['date'])
+                : pbdrc_today();
+            if (!pbdrc_valid_date($date)) {
+                pbdrc_json_response(['error' => 'Format tanggal tidak valid (YYYY-MM-DD).'], 400);
+                return;
+            }
+
+            if (!empty(pbdrc_get_live_match($pdo))) {
+                pbdrc_json_response(
+                    ['error' => 'Masih ada match yang berjalan. Selesaikan atau batalkan match itu dulu.'],
+                    PBDRC_HTTP_CONFLICT
+                );
+                return;
+            }
+
+            $manual = pbdrc_manual_teams($pdo, $date, $input['team_a'] ?? null, $input['team_b'] ?? null);
+            if (!$manual['ok']) {
+                pbdrc_json_response(['error' => $manual['error']], PBDRC_HTTP_UNPROCESSABLE);
+                return;
+            }
+
+            $liveMatch = pbdrc_build_live_match($date, $manual['team_a'], $manual['team_b'], $manual['waiting']);
 
             pbdrc_set_live_match($pdo, $liveMatch);
             $version = pbdrc_bump_event_version($pdo, 'team_drawn');

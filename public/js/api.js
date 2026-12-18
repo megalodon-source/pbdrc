@@ -67,6 +67,17 @@ window.PBDRCApi = (function () {
         });
     }
 
+    function startManualMatch(date, teamAIds, teamBIds) {
+        return request('/api/manual-match', {
+            method: 'POST',
+            body: {
+                date: date,
+                team_a: teamAIds,
+                team_b: teamBIds
+            }
+        });
+    }
+
     function saveLiveMatch(liveMatch) {
         return request('/api/live', {
             method: 'POST',
@@ -192,6 +203,7 @@ window.PBDRCApi = (function () {
         addMember: addMember,
         setAttendance: setAttendance,
         drawTeam: drawTeam,
+        startManualMatch: startManualMatch,
         saveLiveMatch: saveLiveMatch,
         saveMatch: saveMatch,
         getMatches: getMatches,
