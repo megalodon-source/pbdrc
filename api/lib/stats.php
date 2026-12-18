@@ -18,13 +18,15 @@ require_once __DIR__ . '/draw.php';
 function pbdrc_compute_leaderboard(PDO $pdo): array
 {
     $membersRows = $pdo->query(
-        'SELECT id, name, created_at FROM members ORDER BY name COLLATE NOCASE ASC'
+        'SELECT id, name, created_at, active FROM members ORDER BY name COLLATE NOCASE ASC'
     )->fetchAll();
 
     $memberNames = [];
+    $memberActive = [];
     $individualsMap = [];
     foreach ($membersRows as $m) {
         $memberNames[$m['id']] = $m['name'];
+        $memberActive[$m['id']] = (int) $m['active'];
         $individualsMap[$m['id']] = [
             'id' => $m['id'],
             'name' => $m['name'],
@@ -137,7 +139,17 @@ function pbdrc_compute_leaderboard(PDO $pdo): array
     });
 
     // Statistik per orang diurutkan alfabetis A-Z (bukan ranking!)
-    $individuals = array_values($individualsMap);
+    // Anggota nonaktif yang belum pernah main (mis. akun testing) tidak ditampilkan;
+    // anggota nonaktif yang pernah main tetap tampil agar riwayat & poinnya utuh.
+    $inactiveFlag = defined('PBDRC_MEMBER_INACTIVE') ? PBDRC_MEMBER_INACTIVE : 0;
+    $individuals = [];
+    foreach ($individualsMap as $memberId => $individual) {
+        $isInactive = ($memberActive[$memberId] ?? $inactiveFlag) === $inactiveFlag;
+        if ($isInactive && $individual['matches_played'] === 0) {
+            continue;
+        }
+        $individuals[] = $individual;
+    }
 
     return [
         'pairs' => $pairs,
